@@ -43,3 +43,6 @@ local.properties
 # Android signing (back this up separately)
 android/keystore/
 android/keystore.properties
+
+# Local release artifacts
+release/
