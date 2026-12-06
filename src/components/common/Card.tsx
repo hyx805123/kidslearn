@@ -1,33 +1,41 @@
-import React from 'react'
-import { motion } from 'framer-motion'
+import type { CSSProperties, ReactNode } from 'react'
 
 interface CardProps {
-  children: React.ReactNode
-  color?: string
-  onClick?: () => void
-  style?: React.CSSProperties
+  children: ReactNode
   className?: string
-  hoverable?: boolean
+  onClick?: () => void
+  style?: CSSProperties
+  tape?: boolean
+  flat?: boolean
+  soft?: boolean
+  tint?: boolean
+  label?: string
 }
 
-export function Card({ children, color, onClick, style, hoverable = true }: CardProps) {
+export function Card({ children, className, onClick, style, tape, flat, soft, tint, label }: CardProps) {
+  const classes = [
+    'card',
+    flat ? 'card--flat' : '',
+    soft ? 'card--soft' : '',
+    tint ? 'card--tint' : '',
+    tape ? 'card--tape' : '',
+    onClick ? 'card--clickable' : '',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  if (onClick) {
+    return (
+      <button type="button" className={classes} onClick={onClick} style={style} aria-label={label}>
+        {children}
+      </button>
+    )
+  }
+
   return (
-    <motion.div
-      whileHover={hoverable ? { y: -4, boxShadow: '0 8px 30px rgba(0,0,0,0.12)' } : undefined}
-      whileTap={onClick ? { scale: 0.98 } : undefined}
-      transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-      onClick={onClick}
-      style={{
-        background: color || '#fff',
-        borderRadius: '20px',
-        padding: '24px',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
-        cursor: onClick ? 'pointer' : 'default',
-        overflow: 'hidden',
-        ...style,
-      }}
-    >
+    <div className={classes} style={style}>
       {children}
-    </motion.div>
+    </div>
   )
 }

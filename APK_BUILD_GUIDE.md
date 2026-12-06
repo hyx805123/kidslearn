@@ -1,170 +1,162 @@
-# KidsLearn APK 构建指南
+# KidsLearn Android 构建指南
+
+本项目包含两个 Android 构建变体：
+
+| 变体 | applicationId | 用途 |
+|------|---------------|------|
+| `mobile` | `com.kidslearn.app` | 手机 / 平板 |
+| `tv` | `com.kidslearn.app.tv` | Android TV / 电视盒子，支持遥控器 |
 
 ## 环境要求
 
-构建 Android APK 需要以下环境：
-
-1. **JDK 21** - Java Development Kit
-2. **Android SDK 36** - Android Software Development Kit
-3. **Gradle 8.12** - 构建工具（项目已包含 Gradle Wrapper）
-
-## 安装 JDK 21
-
-### Windows
-
-1. 下载 JDK 21：
-   - Oracle JDK: https://www.oracle.com/java/technologies/javase/jdk21-archive-downloads.html
-   - 或使用 OpenJDK: https://adoptium.net/
-
-2. 安装后配置环境变量：
-   ```powershell
-   # 设置 JAVA_HOME
-   [System.Environment]::SetEnvironmentVariable("JAVA_HOME", "C:\Program Files\Java\jdk-21", "Machine")
-   
-   # 添加到 Path
-   $path = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
-   [System.Environment]::SetEnvironmentVariable("Path", "$path;$JAVA_HOME\bin", "Machine")
-   ```
-
-3. 验证安装：
-   ```powershell
-   java -version
-   # 应显示: java version "21.x.x"
-   ```
+- **JDK 21**
+- **Android SDK 36**（含 platform-tools 与 build-tools）
+- 项目自带 Gradle Wrapper（8.14.3）
 
 ## 安装 Android SDK
 
-### 方法 1：使用 Android Studio（推荐）
+### Android Studio（推荐）
 
-1. 下载 Android Studio: https://developer.android.com/studio
-2. 安装时选择 "Android SDK" 组件
-3. 在 SDK Manager 中安装：
-   - Android SDK Platform 36
-   - Android SDK Build-Tools
-   - Android SDK Command-line Tools
+在 SDK Manager 中安装：
 
-### 方法 2：使用命令行工具
+- Android SDK Platform 36
+- Android SDK Build-Tools 35.0.0 与 36.0.0
+- Android SDK Platform-Tools
+- Android SDK Command-line Tools
 
-1. 下载 Command Line Tools: https://developer.android.com/studio#command-line-tools-only
-2. 解压并设置环境变量：
-   ```powershell
-   [System.Environment]::SetEnvironmentVariable("ANDROID_HOME", "C:\Android\SDK", "Machine")
-   $path = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
-   [System.Environment]::SetEnvironmentVariable("Path", "$path;$ANDROID_HOME\cmdline-tools\bin;$ANDROID_HOME\platform-tools", "Machine")
-   ```
-
-3. 安装所需组件：
-   ```powershell
-   sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
-   ```
-
-## 构建 APK
-
-### 1. 确保项目已同步
+### 命令行
 
 ```powershell
-# 安装依赖
+# 解压 command line tools 到 C:\Android\cmdline-tools\latest 后
+cd C:\Android
+.\cmdline-tools\latest\bin\sdkmanager.bat --licenses
+.\cmdline-tools\latest\bin\sdkmanager.bat "platform-tools" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+```
+
+确保 `android/local.properties` 指向 SDK：
+
+```properties
+sdk.dir=C\:\\Android
+```
+
+## 构建 Web 资源
+
+```powershell
 npm install
-
-# 构建 Web 资源
 npm run build
-
-# 同步到 Android
 npx cap sync android
 ```
 
-### 2. 构建 Debug APK（用于测试）
+## 构建 APK
 
 ```powershell
 cd android
-.\gradlew assembleDebug
+
+# 手机 / 平板 Debug
+.\gradlew.bat assembleMobileDebug
+
+# TV Debug
+.\gradlew.bat assembleTvDebug
+
+# 手机 / 平板 Release
+.\gradlew.bat assembleMobileRelease
+
+# TV Release
+.\gradlew.bat assembleTvRelease
 ```
 
-构建产物位于：`android\app\build\outputs\apk\debug\app-debug.apk`
+产物位置：
 
-### 3. 构建 Release APK（用于发布）
+```
+android/app/build/outputs/apk/mobile/debug/app-mobile-debug.apk
+android/app/build/outputs/apk/mobile/release/app-mobile-release.apk
+android/app/build/outputs/apk/tv/debug/app-tv-debug.apk
+android/app/build/outputs/apk/tv/release/app-tv-release.apk
+```
+
+## 签名 Release APK
+
+Release 构建会读取 `android/keystore.properties`。首次构建时生成密钥库：
 
 ```powershell
-cd android
-.\gradlew assembleRelease
+keytool -genkeypair -v `
+  -keystore android\keystore\kidslearn-release.jks `
+  -alias kidslearn `
+  -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-构建产物位于：`android\app\build\outputs\apk\release\app-release-unsigned.apk`
+然后在 `android/keystore.properties` 中填写：
 
-> 注意：Release APK 需要签名才能安装到设备上。
+```properties
+storeFile=keystore/kidslearn-release.jks
+storePassword=你的密码
+keyAlias=kidslearn
+keyPassword=你的密码
+```
 
-### 4. 构建已签名的 Release APK
+> `android/keystore/` 与 `keystore.properties` 已加入 `.gitignore`，不会上传到 GitHub。
+> **请务必备份这两个文件**，后续版本必须使用同一密钥签名才能覆盖安装。
 
-1. 创建密钥库（首次构建）：
-   ```powershell
-   keytool -genkey -v -keystore kidslearn-release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias kidslearn
-   ```
+没有 `keystore.properties` 时仍可构建，但产物未签名，无法直接安装。
 
-2. 在 `android` 目录下创建 `keystore.properties`：
-   ```properties
-   storeFile=../kidslearn-release-key.jks
-   storePassword=your_store_password
-   keyAlias=kidslearn
-   keyPassword=your_key_password
-   ```
+## 安装到设备
 
-3. 构建已签名的 APK：
-   ```powershell
-   .\gradlew assembleRelease
-   ```
+```powershell
+# 手机
+adb install -r android/app/build/outputs/apk/mobile/release/app-mobile-release.apk
+
+# TV / 盒子
+adb connect 192.168.x.x:5555
+adb install -r android/app/build/outputs/apk/tv/release/app-tv-release.apk
+```
+
+手机与 TV 是两个不同的 applicationId，可以同时安装。
+
+## TV 端操作
+
+TV 版在清单中声明了 `LEANBACK_LAUNCHER` 和横屏方向，并加入遥控器空间导航：
+
+- **方向键**：在按钮、卡片、选项之间移动焦点
+- **确认 / OK**：触发当前焦点元素
+- **返回键**：优先回退页面，根页面退出应用
+- 大屏下自动启用 `.is-tv` 样式：更大字号、红色焦点框和金色外圈
+
+也可以不安装 TV 包，用手机浏览器或电视浏览器访问 Web 版并加 `?tv=1` 强制启用遥控导航：
+
+```
+https://你的地址/?tv=1
+```
+
+## 版本号
+
+- `android/app/build.gradle` 中的 `versionCode` / `versionName`
+- `package.json` 中的 `version`
+- iOS 工程中的 `CURRENT_PROJECT_VERSION` / `MARKETING_VERSION`
+
+当前版本：`0.2.0`（versionCode 2）。
 
 ## 常见问题
 
-### Q: 构建时提示 "SDK not found"
+### 提示缺少 build-tools 35.0.0
 
-确保设置了 `ANDROID_HOME` 环境变量，并且指向正确的 SDK 路径。
-
-### Q: 构建时提示 "JDK version mismatch"
-
-确保使用 JDK 21，其他版本可能导致构建失败。
-
-### Q: Gradle 下载速度慢
-
-项目已配置阿里云 Maven 镜像，如果仍然很慢，检查网络连接。
-
-### Q: APK 安装失败
-
-- Debug APK 可以直接安装
-- Release APK 需要先签名
-- 确保设备允许"未知来源"应用安装
-
-## 测试 APK
-
-### 使用模拟器
+这是 AGP 8.13 的默认构建工具版本，安装即可：
 
 ```powershell
-# 启动 Android 模拟器
-emulator -avd <emulator_name>
-
-# 安装 APK
-adb install android/app/build/outputs/apk/debug/app-debug.apk
+sdkmanager "build-tools;35.0.0"
 ```
 
-### 使用真机
+### Gradle 下载慢
 
-1. 启用开发者模式和 USB 调试
-2. 连接手机到电脑
-3. 安装 APK：
-   ```powershell
-   adb install android/app/build/outputs/apk/debug/app-debug.apk
-   ```
+项目已配置阿里云 Maven 镜像和腾讯 Gradle 分发镜像。
 
-## 发布到 GitHub Releases
+### 安装时提示“应用未安装”
 
-1. 访问: https://github.com/hyx805123/kidslearn/releases
-2. 点击 "Draft a new release"
-3. 选择 Tag: `v0.1.0-beta.2`
-4. 上传 APK 文件
-5. 发布 Release
+- 确认使用的是已签名 Release 或 Debug APK
+- 覆盖安装时，新旧 APK 必须使用同一签名
+- 卸载旧版本会清除本地学习数据
 
-## 当前版本
+### TV 上无法用遥控器选择
 
-- **版本**: v0.1.0-beta.2
-- **APK 大小**: 约 8MB
-- **最低 Android 版本**: Android 7.0 (API 24)
-- **目标 Android 版本**: Android 14 (API 36)
+- 确认安装的是 `tv` 变体（applicationId 以 `.tv` 结尾）
+- 确认电视/盒子处于横屏桌面
+- 用 TV 浏览器访问时，确保地址带 `?tv=1`

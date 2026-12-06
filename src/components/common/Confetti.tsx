@@ -22,14 +22,14 @@ export function Confetti({ fire, onComplete }: ConfettiProps) {
           angle: 60,
           spread: 55,
           origin: { x: 0, y: 0.7 },
-          colors: ['#4FC3F7', '#FFD54F', '#81C784', '#EF5350', '#AB47BC'],
+          colors: ['#c4513e', '#d6a23c', '#3f7565', '#3d6e9c', '#9c4f63'],
         })
         confetti({
           particleCount: 3,
           angle: 120,
           spread: 55,
           origin: { x: 1, y: 0.7 },
-          colors: ['#4FC3F7', '#FFD54F', '#81C784', '#EF5350', '#AB47BC'],
+          colors: ['#c4513e', '#d6a23c', '#3f7565', '#3d6e9c', '#9c4f63'],
         })
 
         if (Date.now() < end) {

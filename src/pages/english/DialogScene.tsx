@@ -1,11 +1,15 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { DIALOGS } from '@/constants/english-data'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
 import { Button } from '@/components/common/Button'
+import { Icon } from '@/components/ui/Icon'
 import { useSound } from '@/hooks/useSound'
 import { useUserStore } from '@/store/useUserStore'
 import { cdnTTS } from '@/utils/audio'
+import { recordPractice } from '@/services/progress'
+import { checkBadges } from '@/utils/badge-checker'
 
 export function DialogScene() {
   const [sceneIdx, setSceneIdx] = useState(0)
@@ -13,21 +17,37 @@ export function DialogScene() {
   const [selectedOption, setSelectedOption] = useState<number | null>(null)
   const [score, setScore] = useState(0)
   const [completed, setCompleted] = useState(false)
+  const startedAt = useRef(Date.now())
   const { comboCorrect, comboWrong, comboReset } = useSound()
   const { addExp } = useUserStore()
 
   const scene = DIALOGS[sceneIdx]
   const line = scene.lines[lineIdx]
+  const scorable = scene.lines.filter((item) => item.options).length
+
+  const finishScene = (finalScore: number) => {
+    setCompleted(true)
+    const duration = Math.round((Date.now() - startedAt.current) / 1000)
+    void recordPractice({
+      subject: 'english',
+      moduleId: 'dialog',
+      correct: finalScore,
+      total: Math.max(scorable, 1),
+      duration,
+    }).then(() => checkBadges())
+  }
 
   const handleOptionSelect = (idx: number) => {
     if (selectedOption !== null) return
     setSelectedOption(idx)
 
-    if (line.correctOption !== undefined && idx === line.correctOption) {
+    const isCorrect = line.correctOption !== undefined && idx === line.correctOption
+    const nextScore = isCorrect ? score + 1 : score
+
+    if (isCorrect) {
       comboCorrect()
-      setScore(s => s + 1)
+      setScore(nextScore)
       addExp(10)
-      // 朗读正确的英文句子
       if (line.options) {
         setTimeout(() => {
           cdnTTS.speakEnglish(line.options![idx])
@@ -35,24 +55,37 @@ export function DialogScene() {
       }
     } else {
       comboWrong()
+      if (line.options && line.correctOption !== undefined) {
+        void import('@/utils/wrongAnswer').then(({ recordWrongAnswer }) =>
+          recordWrongAnswer({
+            subject: 'english',
+            questionType: 'dialog',
+            question: line.english,
+            userAnswer: line.options![idx],
+            correctAnswer: line.options![line.correctOption!],
+          })
+        )
+      }
     }
 
     setTimeout(() => {
       if (lineIdx + 1 < scene.lines.length) {
-        setLineIdx(l => l + 1)
+        setLineIdx(value => value + 1)
         setSelectedOption(null)
       } else {
-        setCompleted(true)
+        finishScene(nextScore)
       }
-    }, 1500)
+    }, 1400)
   }
 
   const nextScene = () => {
-    setSceneIdx((i) => (i + 1) % DIALOGS.length)
+    setSceneIdx(value => (value + 1) % DIALOGS.length)
     setLineIdx(0)
     setSelectedOption(null)
     setCompleted(false)
+    setScore(0)
     comboReset()
+    startedAt.current = Date.now()
   }
 
   const resetScene = () => {
@@ -60,109 +93,100 @@ export function DialogScene() {
     setSelectedOption(null)
     setCompleted(false)
     setScore(0)
+    startedAt.current = Date.now()
   }
 
   if (completed) {
     return (
-      <div style={{ textAlign: 'center', padding: '40px 0' }}>
-        <motion.div initial={{ scale: 0.5 }} animate={{ scale: 1 }}>
-          <span style={{ fontSize: '64px', display: 'block', marginBottom: '16px' }}>🎭</span>
-          <h2 style={{ fontSize: '28px', marginBottom: '12px' }}>对话完成！</h2>
-          <p style={{ fontSize: '18px', color: '#666', marginBottom: '24px' }}>
-            {scene.titleChinese} — 得分: {score}
-          </p>
-          <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-            <Button variant="ghost" onClick={resetScene}>重新练习</Button>
-            <Button variant="accent" onClick={nextScene}>下一场景 →</Button>
+      <div className="page tone-english">
+        <PageHeader kicker="英语 · 对话" title="对话完成" description={scene.titleChinese} />
+        <Card tape className="result">
+          <div className="result__stamp" style={{ animation: 'stampIn 0.5s ease' }}>
+            <Icon name="chat" size={38} />
           </div>
-        </motion.div>
+          <h2 className="result__title">{score === scorable ? '回答得很自然' : '再练一次会更顺'}</h2>
+          <p className="result__score">{score} / {scorable}</p>
+          <p className="result__note">{scene.title} · {scene.titleChinese}</p>
+          <div className="result__actions">
+            <Button variant="ghost" onClick={resetScene} icon={<Icon name="refresh" size={16} />}>
+              重新练习
+            </Button>
+            <Button onClick={nextScene} icon={<Icon name="arrowRight" size={16} />}>
+              下一场景
+            </Button>
+          </div>
+        </Card>
       </div>
     )
   }
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h2 style={{ fontSize: '24px', color: '#2E7D32' }}>情景对话</h2>
-        <span style={{ fontSize: '14px', color: '#666' }}>{scene.titleChinese}</span>
-      </div>
+    <div className="page tone-english">
+      <PageHeader
+        kicker="英语 · 对话"
+        title={scene.title}
+        description={`${scene.titleChinese} · 第 ${lineIdx + 1} / ${scene.lines.length} 句`}
+      >
+        <span className="pill pill--tone">得分 {score}</span>
+      </PageHeader>
 
-      {/* 对话历史 */}
-      <div style={{ marginBottom: '24px' }}>
-        {scene.lines.slice(0, lineIdx + 1).map((l, i) => (
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, x: l.speaker === 'A' ? -20 : 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            style={{
-              display: 'flex',
-              justifyContent: l.speaker === 'A' ? 'flex-start' : 'flex-end',
-              marginBottom: '12px',
-            }}
-          >
-            <div style={{
-              maxWidth: '75%',
-              padding: '12px 20px',
-              borderRadius: l.speaker === 'A' ? '4px 16px 16px 16px' : '16px 4px 16px 16px',
-              background: l.speaker === 'A' ? '#E8F5E9' : '#E3F2FD',
-            }}>
-              <p style={{ fontSize: '16px', color: '#333', marginBottom: '4px' }}>{l.english}</p>
-              <p style={{ fontSize: '12px', color: '#666' }}>{l.chinese}</p>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+      <Card>
+        <div style={{ marginBottom: 8 }}>
+          {scene.lines.slice(0, lineIdx + 1).map((item, index) => (
+            <motion.div
+              key={index}
+              initial={{ opacity: 0, x: item.speaker === 'A' ? -12 : 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              className={`chat-row${item.speaker === 'B' ? ' is-b' : ''}`}
+            >
+              <div className="chat-bubble">
+                <p className="chat-bubble__en">{item.english}</p>
+                <p className="chat-bubble__zh">{item.chinese}</p>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      </Card>
 
-      {/* 选项区 */}
-      {line.options && !completed && (
-        <Card color="#fff" style={{ padding: '24px' }}>
-          <p style={{ fontSize: '14px', color: '#666', marginBottom: '12px' }}>选择正确的回答:</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {line.options.map((opt, idx) => {
-              let bg = '#f5f5f5'
-              let border = '2px solid transparent'
+      {line.options && (
+        <Card tint>
+          <p className="card-note" style={{ marginBottom: 12 }}>选择正确的回答：</p>
+          <div className="stack" style={{ gap: 8 }}>
+            {line.options.map((option, index) => {
+              let stateClass = ''
               if (selectedOption !== null) {
-                if (idx === line.correctOption) { bg = '#E8F5E9'; border = '2px solid #66BB6A' }
-                else if (idx === selectedOption) { bg = '#FFEBEE'; border = '2px solid #EF5350' }
+                if (index === line.correctOption) stateClass = ' is-correct'
+                else if (index === selectedOption) stateClass = ' is-wrong'
+                else stateClass = ' is-dim'
               }
-
               return (
-                <motion.button
-                  key={idx}
-                  whileHover={selectedOption === null ? { scale: 1.02 } : undefined}
-                  whileTap={selectedOption === null ? { scale: 0.98 } : undefined}
-                  onClick={() => handleOptionSelect(idx)}
+                <button
+                  key={index}
+                  type="button"
+                  className={`option${stateClass}`}
+                  onClick={() => handleOptionSelect(index)}
                   disabled={selectedOption !== null}
-                  style={{
-                    padding: '14px 20px',
-                    borderRadius: '12px',
-                    background: bg,
-                    border,
-                    fontSize: '15px',
-                    color: '#333',
-                    cursor: selectedOption !== null ? 'default' : 'pointer',
-                    textAlign: 'left',
-                  }}
                 >
-                  {opt}
-                </motion.button>
+                  <span className="option__key">{String.fromCharCode(65 + index)}</span>
+                  {option}
+                </button>
               )
             })}
           </div>
         </Card>
       )}
 
-      {/* 非选择行的继续按钮 */}
-      {!line.options && !completed && (
-        <div style={{ textAlign: 'center' }}>
+      {!line.options && (
+        <div className="row" style={{ justifyContent: 'center' }}>
           <Button
             variant="accent"
             onClick={() => {
-              if (lineIdx + 1 < scene.lines.length) setLineIdx(l => l + 1)
-              else setCompleted(true)
+              if (lineIdx + 1 < scene.lines.length) setLineIdx(value => value + 1)
+              else finishScene(score)
             }}
+            icon={<Icon name="arrowRight" size={16} />}
           >
-            继续 →
+            继续
           </Button>
         </div>
       )}

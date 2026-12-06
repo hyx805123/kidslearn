@@ -1,151 +1,198 @@
-import { useState, useCallback } from 'react'
-import { motion } from 'framer-motion'
-import { SPELLING_COMBOS } from '@/constants/pinyin-data'
-import { Button } from '@/components/common/Button'
+import { useCallback, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
+import { Button } from '@/components/common/Button'
 import { ProgressBar } from '@/components/common/ProgressBar'
 import { Confetti } from '@/components/common/Confetti'
 import { ScoreEffect } from '@/components/common/ScoreEffect'
+import { SoundButton } from '@/components/ui/SoundButton'
+import { Icon } from '@/components/ui/Icon'
+import { createQuizSession, displaySyllable, toneName, type QuizExercise } from '@/utils/pinyin'
+import { pinyinAudio } from '@/utils/audio'
 import { useSound } from '@/hooks/useSound'
 import { useUserStore } from '@/store/useUserStore'
-import { shuffleArray } from '@/utils/random'
+import { recordPractice } from '@/services/progress'
+import { checkBadges } from '@/utils/badge-checker'
 
-interface QuizQuestion {
-  syllable: string
-  meaning: string
-  options: string[]
-  correctIndex: number
-}
-
-function generateQuiz(count: number): QuizQuestion[] {
-  const rng = () => Math.random()
-  const combos = shuffleArray(SPELLING_COMBOS, rng).slice(0, count)
-
-  return combos.map((combo) => {
-    const wrongOptions = SPELLING_COMBOS
-      .filter((c) => c.result !== combo.result)
-      .slice(0, 3)
-      .map((c) => c.result)
-
-    const options = shuffleArray([combo.result, ...wrongOptions], rng)
-    return {
-      syllable: combo.result,
-      meaning: combo.meaning,
-      options,
-      correctIndex: options.indexOf(combo.result),
-    }
-  })
-}
+const ROUND_SIZE = 10
 
 export function PinyinQuiz() {
-  const [questions] = useState(() => generateQuiz(10))
-  const [currentQ, setCurrentQ] = useState(0)
-  const [selected, setSelected] = useState<number | null>(null)
+  const navigate = useNavigate()
+  const [session, setSession] = useState<QuizExercise[]>(() => createQuizSession(ROUND_SIZE))
+  const [index, setIndex] = useState(0)
+  const [selected, setSelected] = useState<string | null>(null)
   const [score, setScore] = useState(0)
+  const [wrongCount, setWrongCount] = useState(0)
   const [finished, setFinished] = useState(false)
   const [showConfetti, setShowConfetti] = useState(false)
+  const startedAt = useRef(Date.now())
   const { comboCorrect, comboWrong } = useSound()
   const { addExp } = useUserStore()
 
-  const question = questions[currentQ]
+  const exercise = session[index]
+  const target = exercise.target
+  const answer = displaySyllable(target)
+  const answered = selected !== null
+  const isCorrect = selected === answer
 
-  const handleSelect = useCallback((idx: number) => {
-    if (selected !== null) return
-    setSelected(idx)
+  const startNewRound = () => {
+    setSession(createQuizSession(ROUND_SIZE))
+    setIndex(0)
+    setSelected(null)
+    setScore(0)
+    setWrongCount(0)
+    setFinished(false)
+    setShowConfetti(false)
+    startedAt.current = Date.now()
+  }
 
-    if (idx === question.correctIndex) {
+  const finishRound = useCallback((finalScore: number) => {
+    setFinished(true)
+    setShowConfetti(finalScore >= Math.ceil(ROUND_SIZE * 0.8))
+    const duration = Math.round((Date.now() - startedAt.current) / 1000)
+    void recordPractice({
+      subject: 'pinyin',
+      moduleId: 'quiz',
+      correct: finalScore,
+      total: ROUND_SIZE,
+      duration,
+    }).then(() => checkBadges())
+  }, [])
+
+  const advance = useCallback((nextScore: number) => {
+    if (index + 1 >= session.length) {
+      finishRound(nextScore)
+      return
+    }
+    setIndex((value) => value + 1)
+    setSelected(null)
+  }, [finishRound, index, session.length])
+
+  const choose = (option: string) => {
+    if (answered) return
+    setSelected(option)
+    if (option === answer) {
       comboCorrect()
-      setScore((s) => s + 1)
+      setScore((value) => value + 1)
       addExp(10)
+      setTimeout(() => advance(score + 1), 1200)
     } else {
       comboWrong()
+      setWrongCount((value) => value + 1)
+      setTimeout(() => advance(score), 1700)
     }
+  }
 
-    setTimeout(() => {
-      if (currentQ + 1 < questions.length) {
-        setCurrentQ((q) => q + 1)
-        setSelected(null)
-      } else {
-        setFinished(true)
-        if (score + (idx === question.correctIndex ? 1 : 0) >= 8) {
-          setShowConfetti(true)
-        }
-      }
-    }, 1200)
-  }, [selected, currentQ, question, questions.length, score, comboCorrect, comboWrong, addExp])
+  const playTarget = () => pinyinAudio.playPinyin(target.audioKey)
 
   if (finished) {
+    const accuracy = Math.round((score / ROUND_SIZE) * 100)
     return (
-      <div style={{ textAlign: 'center', padding: '40px 0' }}>
+      <div className="page tone-pinyin">
         <Confetti fire={showConfetti} />
-        <motion.div initial={{ scale: 0.5 }} animate={{ scale: 1 }}>
-          <span style={{ fontSize: '64px', display: 'block', marginBottom: '16px' }}>
-            {score >= 8 ? '🏆' : score >= 5 ? '⭐' : '💪'}
-          </span>
-          <h2 style={{ fontSize: '28px', marginBottom: '12px' }}>测验完成！</h2>
-          <p style={{ fontSize: '20px', color: '#666', marginBottom: '24px' }}>
-            得分：{score} / {questions.length}
-          </p>
-          <Button onClick={() => window.location.reload()}>再做一次</Button>
-        </motion.div>
+        <PageHeader kicker="拼音 · 听音测验" title="测验完成" description="听音选音节，练的是耳朵和音节之间的对应关系。" />
+        <Card tape className="result">
+          <div className="result__stamp" style={{ animation: 'stampIn 0.5s ease' }}>
+            <Icon name={accuracy >= 80 ? 'trophy' : 'star'} size={38} />
+          </div>
+          <h2 className="result__title">{accuracy >= 80 ? '耳朵很灵！' : '多听几遍会更准'}</h2>
+          <p className="result__score">{score} / {ROUND_SIZE}</p>
+          <p className="result__note">正确率 {accuracy}% · 答错 {wrongCount} 题</p>
+          <div className="result__actions">
+            <Button variant="ghost" onClick={startNewRound} icon={<Icon name="refresh" size={16} />}>
+              再测一次
+            </Button>
+            <Button onClick={() => navigate('/pinyin/spelling')}>去拼读练习</Button>
+          </div>
+        </Card>
       </div>
     )
   }
 
   return (
-    <div>
-      <div style={{ marginBottom: '24px', position: 'relative' }}>
-        <ProgressBar value={(currentQ) / questions.length} label={`第 ${currentQ + 1} / ${questions.length} 题`} />
-        <ScoreEffect trigger={score} points={10} />
-      </div>
+    <div className="page tone-pinyin">
+      <PageHeader
+        kicker="拼音 · 听音测验"
+        title="听一听，选出这个音节"
+        description="每道题只播放录音，先听完整，再从四个音节里选择。答完会显示例字。"
+      >
+        <span className="pill pill--tone">第 {index + 1} / {session.length} 题</span>
+        <Button variant="ghost" size="sm" onClick={startNewRound} icon={<Icon name="refresh" size={15} />}>
+          换一组
+        </Button>
+      </PageHeader>
 
-      <Card color="#fff" style={{ padding: '32px', textAlign: 'center', marginBottom: '24px' }}>
-        <p style={{ fontSize: '16px', color: '#666', marginBottom: '12px' }}>
-          哪个拼音读作「{question.meaning}」？
-        </p>
-        <motion.span
-          key={currentQ}
-          initial={{ scale: 0.5, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          style={{ fontSize: '48px', fontWeight: 700, color: '#1976D2', display: 'block' }}
+      <ProgressBar value={index / session.length} segments={session.length} label={`得分 ${score}`} showPercent />
+
+      <Card tape style={{ position: 'relative', textAlign: 'center', padding: '36px 24px' }}>
+        <ScoreEffect trigger={score} points={10} />
+        <p className="section-note">点一下播放，可以反复听</p>
+        <div style={{ margin: '18px 0 10px' }}>
+          <SoundButton label="播放录音" onPlay={playTarget} />
+        </div>
+        <div
+          style={{
+            fontFamily: 'var(--font-pinyin)',
+            fontSize: 52,
+            fontWeight: 800,
+            lineHeight: 1.1,
+            color: answered ? 'var(--ink)' : 'var(--rule-strong)',
+          }}
+          aria-live="polite"
         >
-          ?
-        </motion.span>
+          {answered ? answer : '? ?'}
+        </div>
+        <AnimatePresence>
+          {answered && (
+            <motion.p
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="card-note"
+              style={{ marginTop: 8 }}
+            >
+              {toneName(target.tone)} · 「{target.word}」{target.meaning}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </Card>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-        {question.options.map((opt, idx) => {
-          let bg = '#f5f5f5'
-          let border = '3px solid transparent'
-          if (selected !== null) {
-            if (idx === question.correctIndex) { bg = '#E8F5E9'; border = '3px solid #66BB6A' }
-            else if (idx === selected) { bg = '#FFEBEE'; border = '3px solid #EF5350' }
+      <div className="grid grid--2">
+        {exercise.options.map((option, optionIndex) => {
+          let stateClass = ''
+          if (answered) {
+            if (option === answer) stateClass = ' is-correct'
+            else if (option === selected) stateClass = ' is-wrong'
+            else stateClass = ' is-dim'
           }
 
           return (
-            <motion.button
-              key={idx}
-              whileHover={selected === null ? { scale: 1.03 } : undefined}
-              whileTap={selected === null ? { scale: 0.97 } : undefined}
-              onClick={() => handleSelect(idx)}
-              disabled={selected !== null}
-              style={{
-                padding: '20px',
-                borderRadius: '16px',
-                background: bg,
-                border,
-                fontSize: '22px',
-                fontWeight: 600,
-                color: '#333',
-                cursor: selected !== null ? 'default' : 'pointer',
-                transition: 'all 0.2s',
-              }}
+            <button
+              key={option}
+              type="button"
+              className={`option${stateClass}`}
+              onClick={() => choose(option)}
+              disabled={answered}
+              style={{ fontFamily: 'var(--font-pinyin)', fontSize: 24 }}
             >
-              {opt}
-            </motion.button>
+              <span className="option__key">{String.fromCharCode(65 + optionIndex)}</span>
+              {option}
+            </button>
           )
         })}
       </div>
+
+      {answered && (
+        <div className="row" style={{ justifyContent: 'center' }}>
+          <Button variant="ghost" size="sm" onClick={playTarget} icon={<Icon name="sound" size={16} />}>
+            再听一次
+          </Button>
+          <span className="pill" style={{ color: isCorrect ? 'var(--success)' : 'var(--danger)' }}>
+            {isCorrect ? '答对了' : `正确答案：${answer}`}
+          </span>
+        </div>
+      )}
     </div>
   )
 }

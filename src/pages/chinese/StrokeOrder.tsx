@@ -1,26 +1,26 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
+import type { MutableRefObject } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import HanziWriter from 'hanzi-writer'
 import { CHARACTERS } from '@/constants/chinese-data'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
 import { Button } from '@/components/common/Button'
+import { Icon } from '@/components/ui/Icon'
 import { useSound } from '@/hooks/useSound'
+import { markViewed } from '@/utils/viewed'
 
 interface HanziWriterDisplayProps {
   char: string
-  writerRef: React.MutableRefObject<HanziWriter | null>
+  writerRef: MutableRefObject<HanziWriter | null>
 }
 
-function HanziWriterDisplay({
-  char,
-  writerRef,
-}: HanziWriterDisplayProps) {
+function HanziWriterDisplay({ char, writerRef }: HanziWriterDisplayProps) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!containerRef.current) return
 
-    // Clear previous instance
     containerRef.current.innerHTML = ''
     writerRef.current = null
 
@@ -32,23 +32,18 @@ function HanziWriterDisplay({
       showCharacter: false,
       strokeAnimationSpeed: 1,
       delayBetweenStrokes: 300,
-      strokeColor: '#333',
-      outlineColor: '#FFCDD2',
-      radicalColor: '#C2185B',
-      drawingColor: '#C2185B',
-      highlightColor: '#E53935',
+      strokeColor: '#2a2722',
+      outlineColor: '#e0c9c4',
+      radicalColor: '#9c4f63',
+      drawingColor: '#9c4f63',
+      highlightColor: '#c4513e',
       highlightOnComplete: true,
-      // Callback handlers
-      onLoadCharDataSuccess: () => {
-        // Character loaded successfully
-      },
       onLoadCharDataError: () => {
-        // Show the character as fallback if data can't be loaded
         if (containerRef.current) {
           containerRef.current.innerHTML = `
             <div style="width:240px;height:240px;display:flex;align-items:center;justify-content:center;
-              border:2px solid #e57373;border-radius:16px;background:#fff;">
-              <span style="font-size:120px;color:#FFCDD2;font-family:KaiTi,STKaiti,楷体,serif;">${char}</span>
+              border:2px solid #b7a98d;border-radius:16px;background:#fffcf4;">
+              <span style="font-size:120px;color:#d8ccb6;font-family:KaiTi,STKaiti,楷体,serif;">${char}</span>
             </div>`
         }
       },
@@ -62,7 +57,7 @@ function HanziWriterDisplay({
         containerRef.current.innerHTML = ''
       }
     }
-  }, [char])
+  }, [char, writerRef])
 
   return (
     <div
@@ -73,14 +68,14 @@ function HanziWriterDisplay({
         margin: '0 auto',
         position: 'relative',
         borderRadius: '16px',
-        border: '2px solid #e57373',
+        border: '1.5px solid var(--ink)',
         overflow: 'hidden',
-        background: '#fff',
-        // Draw 田字格 grid lines via CSS
+        background: '#fffcf4',
         backgroundImage: `
-          linear-gradient(to right, transparent 49.5%, #f0d0d0 49.5%, #f0d0d0 50.5%, transparent 50.5%),
-          linear-gradient(to bottom, transparent 49.5%, #f0d0d0 49.5%, #f0d0d0 50.5%, transparent 50.5%)
+          linear-gradient(to right, transparent 49.5%, #e9d9c1 49.5%, #e9d9c1 50.5%, transparent 50.5%),
+          linear-gradient(to bottom, transparent 49.5%, #e9d9c1 49.5%, #e9d9c1 50.5%, transparent 50.5%)
         `,
+        boxShadow: 'var(--shadow-xs)',
       }}
     />
   )
@@ -95,6 +90,10 @@ export function StrokeOrder() {
   const { play } = useSound()
 
   const char = CHARACTERS[selectedIdx]
+
+  useEffect(() => {
+    markViewed('chinese-strokes', char.char)
+  }, [char.char])
 
   const playAnimation = useCallback(() => {
     if (!writerRef.current || isAnimating) return
@@ -138,11 +137,9 @@ export function StrokeOrder() {
     })
   }, [isAnimating, play])
 
-  const handleSelectChar = (i: number) => {
-    if (writerRef.current) {
-      writerRef.current.cancelQuiz()
-    }
-    setSelectedIdx(i)
+  const handleSelectChar = (index: number) => {
+    writerRef.current?.cancelQuiz()
+    setSelectedIdx(index)
     setCurrentStroke(-1)
     setIsAnimating(false)
     setAnimationDone(false)
@@ -160,144 +157,118 @@ export function StrokeOrder() {
   }, [])
 
   return (
-    <div>
-      <h2 style={{ fontSize: '24px', marginBottom: '8px', color: '#C2185B' }}>汉字笔顺</h2>
-      <p style={{ fontSize: '14px', color: '#666', marginBottom: '24px' }}>
-        选择汉字，观看笔顺动画或手写练习
-      </p>
-
-      {/* 汉字选择网格 */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))',
-          gap: '8px',
-          marginBottom: '32px',
-        }}
+    <div className="page tone-chinese">
+      <PageHeader
+        kicker="语文 · 笔顺"
+        title="汉字笔顺"
+        description="选一个字，先看笔顺动画，再在田字格里自己写一遍。写错也没关系，重新来就好。"
       >
-        {CHARACTERS.map((c, i) => (
+        <span className="pill pill--tone">第 {selectedIdx + 1} / {CHARACTERS.length} 个</span>
+      </PageHeader>
+
+      <div className="letter-grid" aria-label="汉字列表">
+        {CHARACTERS.map((item, index) => (
           <motion.button
-            key={c.char}
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => handleSelectChar(i)}
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '12px',
-              border: selectedIdx === i ? '3px solid #C2185B' : '2px solid #e0e0e0',
-              background: selectedIdx === i ? '#FCE4EC' : '#fff',
-              fontSize: '24px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+            key={item.char}
+            type="button"
+            whileTap={{ scale: 0.94 }}
+            onClick={() => handleSelectChar(index)}
+            className={`letter-tile${selectedIdx === index ? ' is-active' : ''}`}
+            aria-label={`学习汉字 ${item.char}`}
+            aria-pressed={selectedIdx === index}
           >
-            {c.char}
+            {item.char}
           </motion.button>
         ))}
       </div>
 
-      {/* 详情展示 */}
       <AnimatePresence mode="wait">
         <motion.div
           key={char.char}
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
+          exit={{ opacity: 0, y: -8 }}
         >
-          <Card color="#fff" style={{ textAlign: 'center', padding: '32px' }}>
-            {/* hanzi-writer 描红演示区 */}
-            <div style={{ marginBottom: '24px' }}>
-              <HanziWriterDisplay
-                char={char.char}
-                writerRef={writerRef}
-              />
-            </div>
-
-            {/* 汉字信息 */}
-            <div style={{ marginBottom: '16px' }}>
-              <p style={{ fontSize: '18px', color: '#333', marginBottom: '4px' }}>
-                <strong>{char.char}</strong> ({char.pinyin}) — {char.meaning}
-              </p>
-              <p style={{ fontSize: '14px', color: '#666' }}>
-                笔画数: {char.strokes} 画
-              </p>
-            </div>
-
-            {/* 笔顺步骤 */}
-            <div style={{ marginBottom: '24px' }}>
-              <p style={{ fontSize: '14px', color: '#666', marginBottom: '8px' }}>笔顺：</p>
-              <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                {char.strokeOrder.map((stroke, i) => {
-                  let bg = '#f5f5f5'
-                  let color = '#999'
-                  let scale = 1
-                  if (isAnimating && currentStroke === i) {
-                    bg = '#C2185B'
-                    color = '#fff'
-                    scale = 1.15
-                  } else if ((isAnimating && currentStroke > i) || animationDone) {
-                    bg = '#E8F5E9'
-                    color = '#2E7D32'
-                  }
-
-                  return (
-                    <motion.span
-                      key={i}
-                      animate={{ background: bg, color, scale }}
-                      transition={{ duration: 0.2 }}
-                      style={{
-                        padding: '5px 10px',
-                        borderRadius: '8px',
-                        fontSize: '13px',
-                        fontWeight: 600,
-                        display: 'inline-block',
-                      }}
-                    >
-                      {i + 1}.{stroke}
-                    </motion.span>
-                  )
-                })}
+          <Card tape>
+            <div className="grid grid--2" style={{ alignItems: 'start' }}>
+              <div style={{ textAlign: 'center' }}>
+                <HanziWriterDisplay char={char.char} writerRef={writerRef} />
+                <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={playAnimation}
+                    disabled={isAnimating}
+                    icon={<Icon name="play" size={15} />}
+                  >
+                    {isAnimating ? '演示中…' : animationDone ? '重新演示' : '笔顺演示'}
+                  </Button>
+                  <Button
+                    variant="accent"
+                    size="sm"
+                    onClick={handleQuizMode}
+                    disabled={isAnimating}
+                    icon={<Icon name="pencil" size={15} />}
+                  >
+                    手写练习
+                  </Button>
+                  {(isAnimating || animationDone) && (
+                    <Button variant="ghost" size="sm" onClick={handleReset}>
+                      重置
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {/* 动画完成提示 */}
-            {animationDone && (
-              <motion.p
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                style={{ fontSize: '16px', color: '#2E7D32', marginBottom: '16px', fontWeight: 600 }}
-              >
-                书写完成！
-              </motion.p>
-            )}
+              <div>
+                <div className="row" style={{ alignItems: 'baseline', gap: 10 }}>
+                  <span style={{ fontSize: 42, fontWeight: 700 }}>{char.char}</span>
+                  <span className="pinyin" style={{ fontSize: 20, color: 'var(--ink-2)' }}>
+                    {char.pinyin}
+                  </span>
+                </div>
+                <p className="card-note">{char.meaning} · 共 {char.strokes} 画</p>
 
-            {/* 操作按钮 */}
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
-              <Button
-                variant="primary"
-                onClick={playAnimation}
-                disabled={isAnimating}
-              >
-                {isAnimating ? '描红中...' : animationDone ? '🔄 重新演示' : '✍️ 笔顺演示'}
-              </Button>
-              <Button
-                variant="accent"
-                onClick={handleQuizMode}
-                disabled={isAnimating}
-              >
-                ✏️ 手写练习
-              </Button>
-              {(isAnimating || animationDone) && (
-                <Button
-                  variant="secondary"
-                  onClick={handleReset}
-                >
-                  重置
-                </Button>
-              )}
+                <div className="divider" style={{ margin: '16px 0' }} />
+
+                <p className="tiny muted" style={{ marginBottom: 8 }}>笔顺</p>
+                <div className="row" style={{ gap: 6 }}>
+                  {char.strokeOrder.map((stroke, index) => {
+                    const active = isAnimating && currentStroke === index
+                    const done = (isAnimating && currentStroke > index) || animationDone
+                    return (
+                      <motion.span
+                        key={index}
+                        animate={{
+                          background: active ? 'var(--red)' : done ? 'var(--success-soft)' : 'var(--paper)',
+                          color: active ? '#fff' : done ? 'var(--success)' : 'var(--ink-3)',
+                          scale: active ? 1.12 : 1,
+                        }}
+                        transition={{ duration: 0.15 }}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: 8,
+                          fontSize: 13,
+                          fontWeight: 700,
+                          border: '1px solid var(--rule-strong)',
+                        }}
+                      >
+                        {index + 1}.{stroke}
+                      </motion.span>
+                    )
+                  })}
+                </div>
+
+                {animationDone && (
+                  <motion.p
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    style={{ marginTop: 16, color: 'var(--success)', fontWeight: 800 }}
+                  >
+                    书写完成！
+                  </motion.p>
+                )}
+              </div>
             </div>
           </Card>
         </motion.div>

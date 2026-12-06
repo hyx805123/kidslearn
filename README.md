@@ -2,8 +2,8 @@
 
 # KidsLearn - 儿童综合学习平台
 
-<img src="https://img.shields.io/badge/版本-v0.1.0--beta-blue" alt="version"/>
-<img src="https://img.shields.io/badge/平台-Web%20%7C%20Android-green" alt="platform"/>
+<img src="https://img.shields.io/badge/版本-v0.2.0-blue" alt="version"/>
+<img src="https://img.shields.io/badge/平台-Web%20%7C%20Android%20%7C%20Android%20TV%20%7C%20iOS-green" alt="platform"/>
 <img src="https://img.shields.io/badge/适龄-5--12岁-orange" alt="age"/>
 <img src="https://img.shields.io/badge/许可证-MIT-lightgrey" alt="license"/>
 
@@ -27,6 +27,7 @@
 - [技术架构](#技术架构)
 - [快速开始](#快速开始)
 - [安卓 APK 安装](#安卓-apk-安装)
+- [iOS 安装](#ios-安装)
 - [项目结构](#项目结构)
 - [开发指南](#开发指南)
 - [常见问题](#常见问题)
@@ -54,10 +55,13 @@
 
 | 模块 | 说明 |
 |------|------|
-| 声母学习 | 23 个声母的发音、笔顺、组词示例 |
-| 韵母学习 | 24 个韵母（单韵母 + 复韵母 + 鼻韵母）|
-| 拼读游戏 | 拖拽声母与韵母进行拼读组合 |
-| 拼音测验 | 听音选字、看字选音多种题型 |
+| 声母学习 | 23 个声母的呼读音、口型提示和例字（真人录音） |
+| 韵母学习 | 24 个韵母，按单韵母 / 复韵母 / 鼻韵母分组 |
+| 整体认读 | 16 个不用拆开拼、需要整体记住的音节 |
+| 拼读练习 | 先听目标音节，再选声母、韵母，可「试拼」后检查；错两次给提示 |
+| 听音测验 | 不显示汉字，只放本地录音，从四个音节中选出听到的那个 |
+
+拼音音频全部为本地人声，按声调取音；拼读示范预生成「声母 — 韵母 — 完整音节」，中间保留自然停顿。
 
 ### 数学乐园
 
@@ -132,15 +136,16 @@
 | Framer Motion | 动画效果 | 10.x |
 | Howler.js | 音频播放 | 2.x |
 | canvas-confetti | 庆祝特效 | 1.x |
-| Capacitor | 安卓封装 | 8.x |
+| Capacitor | Android / iOS 封装 | 8.x |
 
 ### 架构特点
 
 - **纯前端 SPA** — 无后端依赖，可部署到任何静态托管服务
 ### 离线说明
 
-- **基础功能完全离线可用** — 所有学习内容、音效、动画内置
-- **发音功能需要网络** — TTS 语音合成依赖有道词典 API（可选）
+- **基础功能完全离线可用** — 所有学习内容、拼音真人录音、音效、动画内置
+- **拼音发音完全离线** — 声母、韵母、音节和拼读示范都从本地 MP3 播放
+- **拓展发音可选联网** — 非拼音模块的部分词语仍可使用在线 TTS
 - **数据本地存储** — IndexedDB 存储用户数据、学习进度、设置偏好
 - **Web Audio API** — 程序化生成音效（正确/错误/升级等），无需音频文件
 - **Canvas 绘图** — 汉字描红使用 Canvas 实现田字格和笔画动画
@@ -199,38 +204,61 @@ npm run preview
 ### 下载安装
 
 1. 前往 [GitHub Releases](https://github.com/hyx805123/kidslearn/releases) 页面
-2. 下载最新的 `KidsLearn-v*.apk` 文件
-3. 在手机上打开 APK 文件进行安装
+2. 手机 / 平板下载 `KidsLearn-v0.2.0-mobile.apk`
+3. Android TV / 盒子下载 `KidsLearn-v0.2.0-tv.apk`
 4. 首次安装可能需要允许"未知来源"应用
 
 ### 兼容性
 
-- **系统要求**: Android 7.0 (API 24) 及以上
-- **测试设备**: 小米、OPPO、一加等国产安卓手机
-- **APK 大小**: 约 5MB
+- **系统要求**：Android 7.0 (API 24) 及以上
+- **APK 大小**：约 5.3 MB
+- **手机版**：`com.kidslearn.app`
+- **TV 版**：`com.kidslearn.app.tv`（可与手机版同时安装）
 
-### 自行构建 APK
+### Android TV 遥控器
 
-如需自行构建安卓版本，请切换到 `android` 分支：
+TV 版已声明 Leanback 启动器并启用空间导航：
 
-```bash
-# 切换到 android 分支
-git checkout android
+- 方向键：在按钮、卡片、选项之间移动焦点
+- OK / 确认：触发当前焦点
+- 返回：优先回退页面，根页面退出应用
+- 大屏显示红色焦点框和金色外圈
 
-# 安装依赖并构建 Web 资源
-npm install && npm run build
+浏览器访问 Web 版时，可以用 `?tv=1` 强制启用遥控导航。
 
-# 同步到安卓项目
+### 自行构建
+
+```powershell
+npm install
+npm run build
 npx cap sync android
 
-# 构建 APK（需要 JDK 21 + Android SDK）
-cd android && ./gradlew assembleDebug
+cd android
+.\gradlew.bat assembleMobileRelease
+.\gradlew.bat assembleTvRelease
 ```
 
-构建产物位于: `android/app/build/outputs/apk/debug/app-debug.apk`
+产物：
 
-> 注意: Android 构建需要 JDK 21、Android SDK 36、Gradle 8.12。  
-> 已配置阿里云 Maven 镜像和腾讯 Gradle 分发镜像，国内网络可正常构建。
+```
+android/app/build/outputs/apk/mobile/release/app-mobile-release.apk
+android/app/build/outputs/apk/tv/release/app-tv-release.apk
+```
+
+> 需要 JDK 21、Android SDK 36。签名配置与常见问题见 [APK_BUILD_GUIDE.md](./APK_BUILD_GUIDE.md)。
+
+---
+
+## iOS 安装
+
+iOS 安装包通过 GitHub Actions 构建（macOS 运行器）：
+
+1. 打开仓库 **Actions → Build iOS IPA → Run workflow**
+2. 下载 `KidsLearn-unsigned-ipa` 产物
+3. 使用 Sideloadly / AltStore 选择 IPA，用自己的 Apple ID 重签后安装
+
+> 未签名 IPA 不能直接安装；免费 Apple ID 签名 7 天后过期。
+> 有 Mac 时也可以直接用 Xcode 打开 `ios/App/App.xcodeproj` 构建，详见 [IOS_BUILD_GUIDE.md](./IOS_BUILD_GUIDE.md)。
 
 ---
 
@@ -241,79 +269,52 @@ kidslearn/
 ├── index.html              # 入口 HTML
 ├── package.json            # 项目配置与依赖
 ├── vite.config.ts          # Vite 构建配置
-├── tsconfig.json           # TypeScript 配置
-├── capacitor.config.ts     # Capacitor 安卓封装配置
+├── capacitor.config.ts     # Capacitor Android / iOS 配置
 │
 ├── src/
-│   ├── main.tsx            # 应用入口
 │   ├── App.tsx             # 根组件 & 路由
-│   │
-│   ├── components/         # 通用 UI 组件
+│   ├── components/
 │   │   ├── common/         # Button, Card, Modal, ProgressBar, Toast, Confetti
-│   │   └── layout/         # AppShell, TopBar, Sidebar, BottomNav
+│   │   ├── layout/         # AppShell, TopBar, Sidebar, BottomNav, TimeGuard
+│   │   └── ui/             # Icon, PageHeader, Mascot, SoundButton
 │   │
-│   ├── pages/              # 页面组件（按学科分组）
-│   │   ├── HomePage.tsx            # 首页（学科入口）
-│   │   ├── DailyChallengePage.tsx  # 每日挑战
-│   │   ├── ProfilePage.tsx         # 个人中心（等级/徽章）
-│   │   ├── ParentPage.tsx          # 家长设置
-│   │   ├── pinyin/                 # 拼音模块
-│   │   │   ├── PinyinHome.tsx      # 拼音首页
-│   │   │   ├── InitialLearn.tsx    # 声母学习
-│   │   │   ├── FinalLearn.tsx      # 韵母学习
-│   │   │   ├── SpellingGame.tsx    # 拼读游戏
-│   │   │   └── PinyinQuiz.tsx      # 拼音测验
-│   │   ├── math/                   # 数学模块
-│   │   │   ├── MathHome.tsx        # 数学首页
-│   │   │   ├── AddSubGame.tsx      # 加减法闯关
-│   │   │   └── TimedChallenge.tsx  # 限时挑战
-│   │   ├── chinese/                # 语文模块
-│   │   │   ├── ChineseHome.tsx     # 语文首页
-│   │   │   ├── StrokeOrder.tsx     # 汉字笔顺描红
-│   │   │   ├── IdiomStory.tsx      # 成语故事
-│   │   │   └── PoetryRead.tsx      # 古诗朗读
-│   │   └── english/                # 英语模块
-│   │       ├── EnglishHome.tsx     # 英语首页
-│   │       ├── AlphabetLearn.tsx   # 字母学习
-│   │       ├── WordBuilder.tsx     # 单词拼写
-│   │       └── DialogScene.tsx     # 情景对话
+│   ├── pages/
+│   │   ├── HomePage.tsx
+│   │   ├── DailyChallengePage.tsx
+│   │   ├── ProfilePage.tsx
+│   │   ├── ParentPage.tsx
+│   │   ├── WrongBookPage.tsx
+│   │   ├── NotFoundPage.tsx
+│   │   ├── pinyin/         # PinyinHome, LetterStudyPage, WholeLearn, SpellingGame, PinyinQuiz
+│   │   ├── math/           # MathHome, AddSubGame, TimedChallenge
+│   │   ├── chinese/        # ChineseHome, StrokeOrder, IdiomStory, PoetryRead
+│   │   └── english/        # EnglishHome, AlphabetLearn, WordBuilder, DialogScene
 │   │
-│   ├── constants/          # 静态数据
-│   │   ├── pinyin-data.ts  # 拼音声母韵母数据
-│   │   ├── chinese-data.ts # 汉字笔画、成语、古诗数据
-│   │   ├── english-data.ts # 英文单词、对话数据
-│   │   ├── math-levels.ts  # 数学难度等级配置
-│   │   └── badges.ts       # 徽章定义
-│   │
-│   ├── store/              # Zustand 状态管理
-│   │   ├── useUserStore.ts     # 用户数据（XP/等级/徽章/打卡）
-│   │   └── useSettingsStore.ts # 设置（音量/时长限制/PIN）
-│   │
-│   ├── hooks/              # 自定义 Hooks
-│   │   ├── useSound.ts     # 音效播放
-│   │   └── useTimer.ts     # 倒计时器
-│   │
-│   ├── utils/              # 工具函数
-│   │   ├── audio.ts        # Web Audio API 音效生成
-│   │   ├── random.ts       # 随机数/洗牌算法
-│   │   └── experience.ts   # 经验值计算
-│   │
-│   ├── types/              # TypeScript 类型定义
-│   │   └── index.ts
-│   │
-│   ├── styles/             # 全局样式
-│   │   ├── global.css      # 全局 CSS
-│   │   ├── animations.css  # 动画关键帧
-│   │   └── theme.ts        # 主题色彩定义
-│   │
-│   └── db/                 # 数据库
-│       └── index.ts        # Dexie IndexedDB 配置
+│   ├── constants/          # pinyin-data, chinese-data, english-data, badges
+│   ├── store/              # useUserStore, useSettingsStore
+│   ├── hooks/              # useSound, useSpatialNavigation（TV 遥控）
+│   ├── services/           # progress.ts 练习记录聚合
+│   ├── utils/              # audio, pinyin, date, viewed, badge-checker
+│   ├── types/
+│   ├── styles/             # global.css, animations.css
+│   └── db/                 # Dexie IndexedDB
 │
-└── android/                # 安卓项目（android 分支）
-    ├── app/                # 应用模块
-    ├── build.gradle        # 根构建脚本（阿里云镜像）
-    ├── gradle/             # Gradle Wrapper
-    └── variables.gradle    # SDK 版本配置
+├── public/audio/
+│   ├── pinyin/             # 人声拼音 + 预生成拼读（离线）
+│   └── combo/              # 连击英文语音
+│
+├── scripts/
+│   ├── build-pinyin-audio.mjs  # 从人声音源重建拼音音频
+│   ├── build-icons.mjs         # 生成 Android / iOS 图标与启动图
+│   └── audio-sources/          # 音源说明与补充录音
+│
+├── android/                # Capacitor Android（mobile / tv 两个变体）
+├── ios/                    # Capacitor iOS（Swift Package Manager）
+├── .github/workflows/      # build-ios.yml（未签名 IPA）
+│
+├── APK_BUILD_GUIDE.md
+├── IOS_BUILD_GUIDE.md
+└── RELEASE_NOTES.md
 ```
 
 ---
@@ -398,6 +399,34 @@ Web 版本支持任何现代浏览器，包括 iPad Safari、Android 平板 Chro
 ---
 
 ## 更新日志
+
+### v0.2.0 (2026-12-06)
+
+#### 拼音音源与拼读
+
+- 声母、韵母、两拼音节、整体认读音节全部换成普通话人声录音
+- 音节按声调取音（如 `shé` → `she2`），去掉合成音频的长尾静音
+- 预生成「声母 — 韵母 — 完整音节」拼读，中间留 0.42s / 0.58s 停顿
+- 拼音音频全部本地化，改用 Web Audio 播放，离线可用
+
+#### 平台
+
+- 新增 Android TV 变体与遥控器空间导航（方向键 / OK / 返回）
+- 新增 Capacitor iOS 工程与 GitHub Actions 未签名 IPA 构建
+- 新增 Android / iOS 应用图标与启动图
+
+#### 界面与逻辑
+
+- 纸本练习册视觉、自定义 SVG 图标、纸质纹理和硬边投影
+- 声母 / 韵母 / 整体认读共用学习页；新增整体认读模块
+- 新增错题本、404 页面、每日时长限制遮罩
+- 修复计时挑战不出下一题、加减法连击错位、每日挑战成绩丢失等问题
+- 徽章条件改为实际可达成，连续天数改用本地日期计算
+
+#### 文档
+
+- 新增 [APK_BUILD_GUIDE.md](./APK_BUILD_GUIDE.md)、[IOS_BUILD_GUIDE.md](./IOS_BUILD_GUIDE.md)
+- 新增音源与许可说明 `scripts/audio-sources/README.md`
 
 ### v0.1.0-beta (2026-05-23)
 
@@ -532,13 +561,13 @@ Fully offline, privacy-first — no server, no data collection.
 | React | UI framework | 18.x |
 | TypeScript | Type safety | 5.x |
 | Vite | Build tool | 5.x |
-| Zustand | State management | 4.x |
-| Dexie.js | IndexedDB wrapper | 3.x |
+| Zustand | State management | 5.x |
+| Dexie.js | IndexedDB wrapper | 4.x |
 | @dnd-kit/core | Drag and drop | 6.x |
-| Framer Motion | Animations | 10.x |
+| Framer Motion | Animations | 11.x |
 | Howler.js | Audio playback | 2.x |
 | canvas-confetti | Celebration effects | 1.x |
-| Capacitor | Android packaging | 7.x |
+| Capacitor | Android / iOS packaging | 8.x |
 
 ---
 
@@ -574,26 +603,34 @@ npm run build
 ### Download
 
 1. Go to [GitHub Releases](https://github.com/hyx805123/kidslearn/releases)
-2. Download the latest `KidsLearn-v*.apk`
-3. Install on your Android device (allow "Unknown sources" if prompted)
+2. Download `KidsLearn-v0.2.0-mobile.apk` for phones/tablets
+3. Download `KidsLearn-v0.2.0-tv.apk` for Android TV / TV boxes
+4. Allow "Unknown sources" if prompted
 
 ### Compatibility
 
 - **Minimum**: Android 7.0 (API 24)
-- **Tested on**: Xiaomi, OPPO, OnePlus devices
-- **APK Size**: ~8MB
+- **Mobile package**: `com.kidslearn.app`
+- **TV package**: `com.kidslearn.app.tv` (can be installed alongside mobile)
+- **APK Size**: ~5.3 MB
 
 ### Build from Source
 
 ```bash
-git checkout android
-npm install && npm run build
+npm install
+npm run build
 npx cap sync android
-cd android && ./gradlew assembleDebug
+cd android
+./gradlew assembleMobileRelease
+./gradlew assembleTvRelease
 ```
 
-> Requires JDK 21 + Android SDK 36 + Gradle 8.12.  
-> Chinese Maven mirrors (Aliyun) pre-configured.
+> Requires JDK 21 + Android SDK 36. See [APK_BUILD_GUIDE.md](./APK_BUILD_GUIDE.md).
+> TV builds enable Leanback launcher and D-pad spatial navigation.
+
+### iOS
+
+iOS builds run on GitHub Actions (macOS): **Actions → Build iOS IPA**. The artifact is an unsigned IPA that must be re-signed with Sideloadly or AltStore. See [IOS_BUILD_GUIDE.md](./IOS_BUILD_GUIDE.md).
 
 ### 构建产物
 
@@ -653,6 +690,15 @@ Add entries to `src/constants/badges.ts`:
 ---
 
 ## Changelog
+
+### v0.2.0 (2026-12-06)
+
+- Rebuilt all pinyin audio with human recordings; syllables are now tone-specific.
+- Pre-generated blend clips: initial — final — syllable with natural pauses.
+- Added Android TV flavor with Leanback launcher and remote D-pad navigation.
+- Added Capacitor iOS project and a GitHub Actions workflow for unsigned IPA builds.
+- New paper-notebook UI, whole-syllable module, wrong-answer book, time guard.
+- Fixed timed challenge, daily challenge persistence, streak and badge logic.
 
 ### v0.1.0-beta (2026-05-23)
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { db } from '@/db'
+import { todayKey } from '@/utils/date'
 
 interface SettingsState {
   soundEnabled: boolean
@@ -19,6 +20,16 @@ interface SettingsState {
   saveToDB: () => Promise<void>
 }
 
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+function queueSave(get: () => SettingsState) {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    void get().saveToDB()
+  }, 800)
+}
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   soundEnabled: true,
   musicEnabled: true,
@@ -29,16 +40,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   loaded: false,
 
   loadFromDB: async () => {
-    const s = await db.settings.get('default')
-    if (s) {
-      const today = new Date().toISOString().split('T')[0]
+    const settings = await db.settings.get('default')
+    if (settings) {
+      const today = todayKey()
       set({
-        soundEnabled: s.soundEnabled,
-        musicEnabled: s.musicEnabled,
-        volume: s.volume,
-        parentPin: s.parentPin,
-        dailyTimeLimit: s.dailyTimeLimit,
-        todayUsedTime: s.lastTimeCheckDate === today ? s.todayUsedTime : 0,
+        soundEnabled: settings.soundEnabled,
+        musicEnabled: settings.musicEnabled,
+        volume: settings.volume,
+        parentPin: settings.parentPin,
+        dailyTimeLimit: settings.dailyTimeLimit,
+        todayUsedTime: settings.lastTimeCheckDate === today ? settings.todayUsedTime : 0,
         loaded: true,
       })
     } else {
@@ -46,27 +57,43 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
-  setSound: (enabled) => { set({ soundEnabled: enabled }); get().saveToDB() },
-  setMusic: (enabled) => { set({ musicEnabled: enabled }); get().saveToDB() },
-  setVolume: (v) => { set({ volume: v }); get().saveToDB() },
-  setParentPin: (pin) => { set({ parentPin: pin }); get().saveToDB() },
-  setDailyTimeLimit: (mins) => { set({ dailyTimeLimit: mins }); get().saveToDB() },
+  setSound: (enabled) => {
+    set({ soundEnabled: enabled })
+    queueSave(get)
+  },
+  setMusic: (enabled) => {
+    set({ musicEnabled: enabled })
+    queueSave(get)
+  },
+  setVolume: (volume) => {
+    set({ volume })
+    queueSave(get)
+  },
+  setParentPin: (pin) => {
+    set({ parentPin: pin })
+    queueSave(get)
+  },
+  setDailyTimeLimit: (mins) => {
+    set({ dailyTimeLimit: mins })
+    queueSave(get)
+  },
   addUsedTime: (seconds) => {
-    set((s) => ({ todayUsedTime: s.todayUsedTime + seconds }))
-    get().saveToDB()
+    set((state) => ({ todayUsedTime: state.todayUsedTime + seconds }))
+    // 每 10 秒一次的计时不应该每 10 秒写一次数据库
+    queueSave(get)
   },
 
   saveToDB: async () => {
-    const s = get()
+    const state = get()
     await db.settings.put({
       id: 'default',
-      soundEnabled: s.soundEnabled,
-      musicEnabled: s.musicEnabled,
-      volume: s.volume,
-      parentPin: s.parentPin,
-      dailyTimeLimit: s.dailyTimeLimit,
-      todayUsedTime: s.todayUsedTime,
-      lastTimeCheckDate: new Date().toISOString().split('T')[0],
+      soundEnabled: state.soundEnabled,
+      musicEnabled: state.musicEnabled,
+      volume: state.volume,
+      parentPin: state.parentPin,
+      dailyTimeLimit: state.dailyTimeLimit,
+      todayUsedTime: state.todayUsedTime,
+      lastTimeCheckDate: todayKey(),
     })
   },
 }))

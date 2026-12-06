@@ -39,3 +39,7 @@ yarn-error.log*
 # Gradle
 .gradle/
 local.properties
+
+# Android signing (back this up separately)
+android/keystore/
+android/keystore.properties

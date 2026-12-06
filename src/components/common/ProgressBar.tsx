@@ -1,43 +1,68 @@
 import { motion } from 'framer-motion'
 
+type Tone = 'pinyin' | 'math' | 'chinese' | 'english' | 'challenge' | 'ink'
+
 interface ProgressBarProps {
-  value: number  // 0-1
-  color?: string
+  value: number
+  tone?: Tone
   height?: number
   label?: string
   showPercent?: boolean
+  segments?: number
 }
 
-export function ProgressBar({ value, color = '#4FC3F7', height = 16, label, showPercent }: ProgressBarProps) {
+export function ProgressBar({
+  value,
+  tone = 'pinyin',
+  height = 12,
+  label,
+  showPercent,
+  segments,
+}: ProgressBarProps) {
   const percent = Math.round(Math.min(1, Math.max(0, value)) * 100)
+  const toneClass = `tone-${tone}`
+
+  if (segments && segments > 0) {
+    const done = Math.round(Math.min(1, Math.max(0, value)) * segments)
+    return (
+      <div className={toneClass}>
+        {(label || showPercent) && (
+          <div className="progress-meta">
+            <span>{label}</span>
+            {showPercent && <span>{percent}%</span>}
+          </div>
+        )}
+        <div className="progress progress--segmented" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          {Array.from({ length: segments }).map((_, i) => (
+            <span key={i} className={`progress__seg${i < done ? ' is-done' : ''}`} />
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div style={{ width: '100%' }}>
+    <div className={toneClass}>
       {(label || showPercent) && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px', fontSize: '14px', color: '#666' }}>
-          {label && <span>{label}</span>}
+        <div className="progress-meta">
+          <span>{label}</span>
           {showPercent && <span>{percent}%</span>}
         </div>
       )}
       <div
-        style={{
-          width: '100%',
-          height: `${height}px`,
-          background: '#e8e8e8',
-          borderRadius: `${height}px`,
-          overflow: 'hidden',
-        }}
+        className="progress"
+        style={{ height }}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
       >
         <motion.div
+          className="progress__fill"
           initial={{ width: 0 }}
           animate={{ width: `${percent}%` }}
-          transition={{ duration: 0.8, ease: 'easeOut' }}
-          style={{
-            height: '100%',
-            background: `linear-gradient(90deg, ${color}, ${color}dd)`,
-            borderRadius: `${height}px`,
-            boxShadow: `0 0 8px ${color}66`,
-          }}
+          transition={{ duration: 0.45, ease: 'easeOut' }}
+          style={{ background: 'var(--tone)' }}
         />
       </div>
     </div>

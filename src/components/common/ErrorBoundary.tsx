@@ -1,4 +1,6 @@
 import { Component, type ReactNode } from 'react'
+import { Icon } from '@/components/ui/Icon'
+import { Mascot } from '@/components/ui/Mascot'
 
 interface Props {
   children: ReactNode
@@ -22,69 +24,48 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('ErrorBoundary caught an error:', error, errorInfo)
-    // 这里可以添加错误报告逻辑
   }
 
   render() {
     if (this.state.hasError) {
-      if (this.props.fallback) {
-        return this.props.fallback
-      }
+      if (this.props.fallback) return this.props.fallback
 
       return (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: '100vh',
-            padding: '40px',
-            background: '#f5f5f5',
-          }}
-        >
-          <span style={{ fontSize: '64px', marginBottom: '16px' }}>😵</span>
-          <h2 style={{ fontSize: '24px', color: '#333', marginBottom: '8px' }}>
-            哎呀，出错了！
-          </h2>
-          <p style={{ fontSize: '14px', color: '#666', marginBottom: '24px', textAlign: 'center' }}>
-            别担心，刷新页面试试吧！
-          </p>
-          <button
-            onClick={() => window.location.reload()}
-            style={{
-              padding: '12px 32px',
-              borderRadius: '24px',
-              border: 'none',
-              background: '#4FC3F7',
-              color: '#fff',
-              fontSize: '16px',
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-          >
-            刷新页面
-          </button>
-          {process.env.NODE_ENV === 'development' && this.state.error && (
-            <details style={{ marginTop: '24px', maxWidth: '600px', width: '100%' }}>
-              <summary style={{ cursor: 'pointer', color: '#999', fontSize: '12px' }}>
-                错误详情（开发模式）
-              </summary>
-              <pre
-                style={{
-                  marginTop: '8px',
-                  padding: '16px',
-                  background: '#fff',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  overflow: 'auto',
-                  color: '#d32f2f',
-                }}
-              >
-                {this.state.error.message}
-              </pre>
-            </details>
-          )}
+        <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+          <div className="guard__card">
+            <Mascot size={150} />
+            <h2 className="guard__title">哎呀，页面卡住了</h2>
+            <p className="guard__text">
+              别担心，刷新一下就能继续。学习记录都还在本机。
+            </p>
+            <div className="result__actions">
+              <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
+                <Icon name="refresh" size={16} />
+                刷新页面
+              </button>
+            </div>
+            {import.meta.env.DEV && this.state.error && (
+              <details style={{ marginTop: 20, textAlign: 'left' }}>
+                <summary className="tiny muted" style={{ cursor: 'pointer' }}>
+                  开发者信息
+                </summary>
+                <pre
+                  style={{
+                    marginTop: 8,
+                    padding: 12,
+                    background: 'var(--paper)',
+                    border: '1px dashed var(--rule-strong)',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    overflow: 'auto',
+                    color: 'var(--danger)',
+                  }}
+                >
+                  {this.state.error.message}
+                </pre>
+              </details>
+            )}
+          </div>
         </div>
       )
     }

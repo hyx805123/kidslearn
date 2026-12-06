@@ -12,7 +12,7 @@ export interface UserProfile {
 export interface BadgeRecord {
   id: string
   earnedAt: Date
-  subject: SubjectType
+  subject: SubjectType | 'general'
 }
 
 export interface LevelInfo {
@@ -34,6 +34,8 @@ export interface SubjectProgress {
   totalAttempts: number
   totalCorrect: number
   bestScore: number
+  bestAccuracy: number
+  sessions: number
   lastPracticeAt: Date
 }
 

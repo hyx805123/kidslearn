@@ -11,69 +11,59 @@ export function TopBar() {
   const getPageTitle = () => {
     const path = location.pathname
     if (path === '/') return '首页'
-    if (path.startsWith('/pinyin')) return '🔤 拼音王国'
-    if (path.startsWith('/math')) return '🔢 数学乐园'
-    if (path.startsWith('/chinese')) return '📖 语文天地'
-    if (path.startsWith('/english')) return '🌍 英语角'
-    if (path === '/profile') return '👤 个人中心'
-    if (path === '/challenge') return '🎯 每日挑战'
-    if (path === '/parent') return '👨‍👩‍👧 家长模式'
+    if (path.startsWith('/pinyin')) return '拼音王国'
+    if (path.startsWith('/math')) return '数学乐园'
+    if (path.startsWith('/chinese')) return '语文天地'
+    if (path.startsWith('/english')) return '英语角'
+    if (path === '/profile') return '个人中心'
+    if (path === '/challenge') return '每日挑战'
+    if (path === '/parent') return '家长模式'
+    if (path === '/wrong-book') return '错题本'
     return 'KidsLearn'
   }
 
   return (
-    <header
-      style={{
-        height: 'var(--topbar-height)',
-        background: '#fff',
-        borderBottom: '1px solid var(--color-border)',
-        display: 'flex',
-        alignItems: 'center',
-        padding: '0 24px',
-        position: 'sticky',
-        top: 0,
-        zIndex: 100,
-        gap: '16px',
-      }}
-    >
-      {/* 页面标题 */}
-      <h1 style={{ fontSize: '20px', fontWeight: 700, color: '#333', whiteSpace: 'nowrap' }}>
-        {getPageTitle()}
-      </h1>
+    <header className="topbar">
+      <div className="topbar__inner">
+        <button
+          type="button"
+          className="brand"
+          onClick={() => navigate('/')}
+          style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+          aria-label="返回首页"
+        >
+          <span className="brand__mark">拼</span>
+          <span className="brand__text">
+            <span className="brand__name">小小练习本</span>
+            <span className="brand__sub">KidsLearn</span>
+          </span>
+        </button>
 
-      {/* 经验条 */}
-      <div style={{ flex: 1, maxWidth: '300px' }}>
-        <ProgressBar
-          value={info.progress}
-          color="#4FC3F7"
-          height={12}
-          label={`Lv.${level} ${nickname}`}
-          showPercent
-        />
+        <div className="topbar__spacer" />
+        <span className="topbar__page">{getPageTitle()}</span>
+        <div className="topbar__spacer" />
+
+        <div className="topbar__level">
+          <span className="topbar__level-num">{level}</span>
+          <div>
+            <div className="topbar__level-text">
+              Lv.{level} · {nickname}
+            </div>
+            <div className="topbar__xp">
+              <ProgressBar value={info.progress} height={7} />
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="topbar__avatar"
+          onClick={() => navigate('/profile')}
+          aria-label="打开个人中心"
+        >
+          {nickname[0]}
+        </button>
       </div>
-
-      <div style={{ flex: 1 }} />
-
-      {/* 用户头像区 */}
-      <button
-        onClick={() => navigate('/profile')}
-        style={{
-          width: '40px',
-          height: '40px',
-          borderRadius: '50%',
-          background: 'linear-gradient(135deg, #4FC3F7, #81C784)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: '18px',
-          border: 'none',
-          cursor: 'pointer',
-          color: '#fff',
-          fontWeight: 700,
-        }}
-      >
-        {nickname[0]}
-      </button>
     </header>
   )
 }

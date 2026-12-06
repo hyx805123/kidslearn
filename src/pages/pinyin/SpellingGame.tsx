@@ -1,231 +1,369 @@
-import { useState, useCallback } from 'react'
-import { motion } from 'framer-motion'
-import { DndContext, DragEndEvent, useDraggable, useDroppable, PointerSensor, TouchSensor, useSensors, useSensor } from '@dnd-kit/core'
-import { SPELLING_COMBOS, INITIALS, FINALS } from '@/constants/pinyin-data'
-import { Button } from '@/components/common/Button'
+import { useCallback, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
+import { Button } from '@/components/common/Button'
+import { ProgressBar } from '@/components/common/ProgressBar'
 import { Confetti } from '@/components/common/Confetti'
+import { ScoreEffect } from '@/components/common/ScoreEffect'
+import { SoundButton } from '@/components/ui/SoundButton'
+import { Icon } from '@/components/ui/Icon'
+import { SPELLING_COMBOS } from '@/constants/pinyin-data'
+import {
+  blendHint,
+  createSpellingSession,
+  displaySyllable,
+  toneName,
+  type SpellingExercise,
+} from '@/utils/pinyin'
+import { pinyinAudio } from '@/utils/audio'
 import { useSound } from '@/hooks/useSound'
 import { useUserStore } from '@/store/useUserStore'
-import { pinyinAudio } from '@/utils/audio'
+import { recordPractice } from '@/services/progress'
+import { checkBadges } from '@/utils/badge-checker'
 
-function DraggableItem({ id, children }: { id: string; children: React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id })
+const ROUND_SIZE = 10
 
-  const style: React.CSSProperties = {
-    transform: transform ? `translate(${transform.x}px, ${transform.y}px)` : undefined,
-    opacity: isDragging ? 0.5 : 1,
-    cursor: 'grab',
-    touchAction: 'none',
-    zIndex: isDragging ? 100 : 1,
-  }
-
-  return (
-    <div ref={setNodeRef} {...listeners} {...attributes} style={style}>
-      <div
-        style={{
-          background: '#fff',
-          border: '3px solid #4FC3F7',
-          borderRadius: '12px',
-          padding: '12px 20px',
-          fontSize: '24px',
-          fontWeight: 700,
-          color: '#1976D2',
-          minWidth: '60px',
-          textAlign: 'center',
-          boxShadow: isDragging ? '0 8px 20px rgba(0,0,0,0.2)' : '0 2px 8px rgba(0,0,0,0.1)',
-          transition: 'box-shadow 0.2s',
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  )
-}
-
-function DroppableSlot({ id, label, value }: { id: string; label: string; value: string | null }) {
-  const { setNodeRef, isOver } = useDroppable({ id })
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={{
-        width: '100px',
-        height: '80px',
-        border: isOver ? '3px solid #4FC3F7' : '3px dashed #bbb',
-        borderRadius: '16px',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: isOver ? '#E3F2FD' : value ? '#E8F5E9' : '#fafafa',
-        transition: 'all 0.2s',
-      }}
-    >
-      {value ? (
-        <span style={{ fontSize: '28px', fontWeight: 700, color: '#1976D2' }}>{value}</span>
-      ) : (
-        <span style={{ fontSize: '14px', color: '#999' }}>{label}</span>
-      )}
-    </div>
-  )
-}
+type CheckState = 'idle' | 'correct' | 'wrong'
 
 export function SpellingGame() {
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const [initialSlot, setInitialSlot] = useState<string | null>(null)
-  const [finalSlot, setFinalSlot] = useState<string | null>(null)
-  const [result, setResult] = useState<'correct' | 'wrong' | null>(null)
+  const navigate = useNavigate()
+  const [session, setSession] = useState<SpellingExercise[]>(() => createSpellingSession(ROUND_SIZE))
+  const [index, setIndex] = useState(0)
+  const [pickedInitial, setPickedInitial] = useState<string | null>(null)
+  const [pickedFinal, setPickedFinal] = useState<string | null>(null)
+  const [checkState, setCheckState] = useState<CheckState>('idle')
+  const [attempts, setAttempts] = useState(0)
+  const [wrongCount, setWrongCount] = useState(0)
   const [score, setScore] = useState(0)
+  const [firstTryCorrect, setFirstTryCorrect] = useState(0)
+  const [streak, setStreak] = useState(0)
+  const [finished, setFinished] = useState(false)
   const [showConfetti, setShowConfetti] = useState(false)
-  const { play, comboCorrect, comboWrong } = useSound()
+  const [comboText, setComboText] = useState<string | null>(null)
+  const startedAt = useRef(Date.now())
+  const { play, comboCorrect, comboWrong, comboReset } = useSound()
   const { addExp } = useUserStore()
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 100, tolerance: 5 } }),
-  )
+  const exercise = session[index]
+  const target = exercise.target
+  const written = displaySyllable(target)
+  const built = pickedInitial && pickedFinal ? `${pickedInitial}${pickedFinal}` : ''
+  const showHint = attempts >= 2 && checkState !== 'correct'
 
-  const combo = SPELLING_COMBOS[currentIndex]
-  const availableInitials = [combo.initial, ...INITIALS.slice(0, 4).map(i => i.char).filter(c => c !== combo.initial)].slice(0, 4)
-  const availableFinals = [combo.final, ...FINALS.slice(0, 4).map(f => f.char).filter(c => c !== combo.final)].slice(0, 4)
-
-  const checkResult = useCallback((initial: string | null, final: string | null) => {
-    if (!initial || !final) return
-    if (initial === combo.initial && final === combo.final) {
-      setResult('correct')
-      setScore(s => s + 1)
-      setShowConfetti(true)
-      comboCorrect()
-      addExp(10)
-      // 拼读正确后朗读该音节
-      setTimeout(() => {
-        pinyinAudio.playCombo(combo.result)
-      }, 500)
-    } else {
-      setResult('wrong')
-      comboWrong()
-    }
-  }, [combo, comboCorrect, comboWrong, addExp])
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event
-    if (!over) return
-
-    const draggedId = active.id as string
-    const droppedOn = over.id as string
-
-    if (droppedOn === 'initial-slot' && draggedId.startsWith('initial-')) {
-      const val = draggedId.replace('initial-', '')
-      setInitialSlot(val)
-      checkResult(val, finalSlot)
-    } else if (droppedOn === 'final-slot' && draggedId.startsWith('final-')) {
-      const val = draggedId.replace('final-', '')
-      setFinalSlot(val)
-      checkResult(initialSlot, val)
-    }
+  const resetSelection = () => {
+    setPickedInitial(null)
+    setPickedFinal(null)
+    setCheckState('idle')
+    setAttempts(0)
   }
 
-  const nextQuestion = () => {
-    setInitialSlot(null)
-    setFinalSlot(null)
-    setResult(null)
+  const startNewRound = () => {
+    setSession(createSpellingSession(ROUND_SIZE))
+    setIndex(0)
+    setScore(0)
+    setFirstTryCorrect(0)
+    setStreak(0)
+    setWrongCount(0)
+    setFinished(false)
     setShowConfetti(false)
-    setCurrentIndex((i) => (i + 1) % SPELLING_COMBOS.length)
+    setComboText(null)
+    resetSelection()
+    comboReset()
+    startedAt.current = Date.now()
   }
 
-  const reset = () => {
-    setInitialSlot(null)
-    setFinalSlot(null)
-    setResult(null)
+  const finishRound = useCallback((firstTryScore: number) => {
+    setFinished(true)
+    setShowConfetti(firstTryScore >= Math.ceil(ROUND_SIZE * 0.8))
+    const duration = Math.round((Date.now() - startedAt.current) / 1000)
+    void recordPractice({
+      subject: 'pinyin',
+      moduleId: 'spelling',
+      correct: firstTryScore,
+      total: ROUND_SIZE,
+      duration,
+    }).then(() => checkBadges())
+  }, [])
+
+  const advance = useCallback((firstTryScore: number) => {
+    if (index + 1 >= session.length) {
+      finishRound(firstTryScore)
+      return
+    }
+    setIndex((value) => value + 1)
+    resetSelection()
+  }, [finishRound, index, session.length])
+
+  const chooseInitial = (letter: string) => {
+    if (checkState !== 'idle') return
+    setPickedInitial(letter)
+    play('click')
+    pinyinAudio.playPinyin(letter)
+  }
+
+  const chooseFinal = (letter: string) => {
+    if (checkState !== 'idle') return
+    setPickedFinal(letter)
+    play('click')
+    pinyinAudio.playPinyin(letter)
+  }
+
+  const tryBlend = () => {
+    if (!pickedInitial || !pickedFinal) return
+    const combo = SPELLING_COMBOS.find(
+      (item) => item.initial === pickedInitial && item.final === pickedFinal,
+    )
+    pinyinAudio.playBlend(pickedInitial, pickedFinal, combo?.audioKey)
+  }
+
+  const checkAnswer = () => {
+    if (!pickedInitial || !pickedFinal || checkState !== 'idle') return
+
+    if (pickedInitial === target.initial && pickedFinal === target.final) {
+      const newStreak = streak + 1
+      const firstTry = attempts === 0 ? firstTryCorrect + 1 : firstTryCorrect
+      setCheckState('correct')
+      setStreak(newStreak)
+      setScore((value) => value + 1)
+      setFirstTryCorrect(firstTry)
+      addExp(newStreak >= 5 ? 15 : 10)
+      const combo = comboCorrect()
+      if (combo) {
+        setComboText(combo.phrase)
+        setTimeout(() => setComboText(null), 1100)
+      }
+      pinyinAudio.playBlend(target.initial ?? '', target.final ?? '', target.audioKey)
+      setTimeout(() => advance(firstTry), 1500)
+    } else {
+      const nextAttempts = attempts + 1
+      setCheckState('wrong')
+      setStreak(0)
+      setAttempts(nextAttempts)
+      setWrongCount((value) => value + 1)
+      comboWrong()
+      setTimeout(() => {
+        setCheckState('idle')
+        setPickedInitial(null)
+        setPickedFinal(null)
+      }, 900)
+    }
+  }
+
+  if (finished) {
+    const accuracy = Math.round((firstTryCorrect / ROUND_SIZE) * 100)
+    return (
+      <div className="page tone-pinyin">
+        <Confetti fire={showConfetti} />
+        <PageHeader kicker="拼音 · 拼读练习" title="本轮完成" description="拼错没有关系，听一听、再试一次就会越来越顺。" />
+        <Card tape className="result">
+          <div className="result__stamp" style={{ animation: 'stampIn 0.5s ease' }}>
+            <Icon name="trophy" size={38} />
+          </div>
+          <h2 className="result__title">{accuracy >= 80 ? '拼得很稳！' : '再练一轮会更好'}</h2>
+          <p className="result__score">{score} / {ROUND_SIZE}</p>
+          <p className="result__note">
+            一次拼对 {firstTryCorrect} 题 · 拼错 {wrongCount} 次
+          </p>
+          <div className="result__actions">
+            <Button variant="ghost" onClick={startNewRound} icon={<Icon name="refresh" size={16} />}>
+              再来一轮
+            </Button>
+            <Button onClick={() => navigate('/pinyin/quiz')}>去听音测验</Button>
+          </div>
+        </Card>
+      </div>
+    )
   }
 
   return (
-    <div>
-      <Confetti fire={showConfetti} />
+    <div className="page tone-pinyin">
+      <PageHeader
+        kicker="拼音 · 拼读练习"
+        title="把声母和韵母拼起来"
+        description="先听目标音节，再从两排字母里选出声母和韵母。拿不准的时候，先点「试拼」听一听。"
+      >
+        <span className="pill pill--tone">第 {index + 1} / {session.length} 题</span>
+        <Button variant="ghost" size="sm" onClick={startNewRound} icon={<Icon name="refresh" size={15} />}>
+          换一组
+        </Button>
+      </PageHeader>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h2 style={{ fontSize: '24px', color: '#1976D2' }}>拼读游戏</h2>
-        <span style={{ fontSize: '18px', color: '#666' }}>得分: {score}</span>
-      </div>
+      <ProgressBar
+        value={index / session.length}
+        segments={session.length}
+        label={`得分 ${score}`}
+        showPercent
+      />
 
-      <Card color="#fff" style={{ padding: '32px', marginBottom: '24px' }}>
-        <p style={{ textAlign: 'center', fontSize: '18px', color: '#333', marginBottom: '8px' }}>
-          拼出含义为「<strong>{combo.meaning}</strong>」的音节
-        </p>
-        <p style={{ textAlign: 'center', fontSize: '14px', color: '#999' }}>
-          点击或拖拽声母和韵母到对应位置
-        </p>
+      <Card tape style={{ position: 'relative' }}>
+        <ScoreEffect trigger={score} points={streak >= 5 ? 15 : 10} />
+        <AnimatePresence>
+          {comboText && (
+            <motion.div
+              key={comboText}
+              initial={{ opacity: 0, y: 8, scale: 0.9 }}
+              animate={{ opacity: 1, y: -6, scale: 1 }}
+              exit={{ opacity: 0, y: -24 }}
+              style={{
+                position: 'absolute',
+                top: 14,
+                right: 18,
+                color: 'var(--red)',
+                fontFamily: 'var(--font-hand)',
+                fontSize: 20,
+                fontWeight: 700,
+                pointerEvents: 'none',
+              }}
+            >
+              {comboText}!
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="word-card">
+          <div className="word-card__glyph">{target.word}</div>
+          <div className="word-card__body">
+            <span className="pill">{toneName(target.tone)}</span>
+            <h2 className="word-card__title" style={{ marginTop: 6 }}>
+              {written}
+            </h2>
+            <p className="word-card__meta">{target.meaning}</p>
+            <div className="row" style={{ marginTop: 12 }}>
+              <SoundButton label="听音节" onPlay={() => pinyinAudio.playPinyin(target.audioKey)} />
+              <SoundButton
+                label="听拼读"
+                onPlay={() =>
+                  pinyinAudio.playBlend(target.initial ?? '', target.final ?? '', target.audioKey)
+                }
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="divider" style={{ margin: '22px 0' }} />
+
+        <div className="blend-stage" aria-label="拼读区">
+          <button
+            type="button"
+            className={`blend-slot${pickedInitial ? ' is-filled' : ''}`}
+            onClick={() => { if (checkState === 'idle') setPickedInitial(null) }}
+            aria-label={pickedInitial ? `已选声母 ${pickedInitial}，点击清除` : '声母空位'}
+          >
+            {pickedInitial ?? '声母'}
+          </button>
+          <span className="blend-op">+</span>
+          <button
+            type="button"
+            className={`blend-slot${pickedFinal ? ' is-filled' : ''}`}
+            onClick={() => { if (checkState === 'idle') setPickedFinal(null) }}
+            aria-label={pickedFinal ? `已选韵母 ${pickedFinal}，点击清除` : '韵母空位'}
+          >
+            {pickedFinal ?? '韵母'}
+          </button>
+          <span className="blend-op">=</span>
+          <div className={`blend-result${checkState === 'correct' ? ' is-correct' : ''}${checkState === 'wrong' ? ' is-wrong' : ''}`}>
+            {checkState === 'correct' ? written : built || '?'}
+          </div>
+        </div>
+
+        <div className="row" style={{ justifyContent: 'center', marginTop: 20 }}>
+          <Button
+            variant="secondary"
+            onClick={tryBlend}
+            disabled={!pickedInitial || !pickedFinal}
+            icon={<Icon name="sound" size={16} />}
+          >
+            试拼
+          </Button>
+          <Button onClick={checkAnswer} disabled={!pickedInitial || !pickedFinal || checkState === 'correct'}>
+            检查
+          </Button>
+        </div>
+
+        <div style={{ marginTop: 16, minHeight: 42, textAlign: 'center' }}>
+          <AnimatePresence mode="wait">
+            {checkState === 'correct' && (
+              <motion.div
+                key="ok"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                style={{ color: 'var(--success)', fontWeight: 800 }}
+              >
+                拼对了！{target.initial} + {target.final} = {written}
+              </motion.div>
+            )}
+            {checkState === 'wrong' && (
+              <motion.div
+                key="bad"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                style={{ color: 'var(--danger)', fontWeight: 800 }}
+              >
+                还差一点，再试一次。
+              </motion.div>
+            )}
+            {checkState === 'idle' && showHint && (
+              <motion.div
+                key="hint"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="pinyin-tip"
+                style={{ textAlign: 'left' }}
+              >
+                提示：先看正确的声母和韵母是哪两个。{blendHint(target)}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </Card>
 
-      <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-        {/* 拼读槽 */}
-        <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', marginBottom: '32px', alignItems: 'center' }}>
-          <DroppableSlot id="initial-slot" label="声母" value={initialSlot} />
-          <span style={{ fontSize: '32px', color: '#999' }}>+</span>
-          <DroppableSlot id="final-slot" label="韵母" value={finalSlot} />
-          <span style={{ fontSize: '32px', color: '#999' }}>=</span>
-          <div style={{
-            width: '100px', height: '80px', borderRadius: '16px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: result === 'correct' ? '#E8F5E9' : result === 'wrong' ? '#FFEBEE' : '#f5f5f5',
-            border: result === 'correct' ? '3px solid #66BB6A' : result === 'wrong' ? '3px solid #EF5350' : '3px solid #ddd',
-          }}>
-            <span style={{ fontSize: '24px', fontWeight: 700, color: result === 'correct' ? '#2E7D32' : result === 'wrong' ? '#C62828' : '#999' }}>
-              {result === 'correct' ? combo.result : result === 'wrong' ? '✗' : '?'}
-            </span>
+      <div className="grid grid--2">
+        <Card>
+          <div className="row row--between" style={{ marginBottom: 12 }}>
+            <h3 className="card-title">选声母</h3>
+            <span className="section-note">点一下听声音</span>
           </div>
-        </div>
-
-        {/* 声母选项 - 支持点击直接放入 */}
-        <div style={{ marginBottom: '20px' }}>
-          <p style={{ fontSize: '14px', color: '#666', marginBottom: '8px' }}>声母:</p>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            {availableInitials.map(c => (
-              <div key={`initial-${c}`} onClick={() => { if (!result) { setInitialSlot(c); play('click'); checkResult(c, finalSlot) } }}>
-                <DraggableItem id={`initial-${c}`}>{c}</DraggableItem>
-              </div>
+          <div className="letter-tray">
+            {exercise.initials.map((letter) => (
+              <button
+                key={letter}
+                type="button"
+                className={`letter-chip${pickedInitial === letter ? ' is-picked' : ''}`}
+                onClick={() => chooseInitial(letter)}
+                disabled={checkState !== 'idle'}
+                style={showHint && letter === target.initial ? { borderColor: 'var(--green)', color: 'var(--green)' } : undefined}
+                aria-pressed={pickedInitial === letter}
+              >
+                {letter}
+              </button>
             ))}
           </div>
-        </div>
+        </Card>
 
-        {/* 韵母选项 - 支持点击直接放入 */}
-        <div style={{ marginBottom: '24px' }}>
-          <p style={{ fontSize: '14px', color: '#666', marginBottom: '8px' }}>韵母:</p>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            {availableFinals.map(c => (
-              <div key={`final-${c}`} onClick={() => { if (!result) { setFinalSlot(c); play('click'); checkResult(initialSlot, c) } }}>
-                <DraggableItem id={`final-${c}`}>{c}</DraggableItem>
-              </div>
+        <Card>
+          <div className="row row--between" style={{ marginBottom: 12 }}>
+            <h3 className="card-title">选韵母</h3>
+            <span className="section-note">拼完记得试拼</span>
+          </div>
+          <div className="letter-tray">
+            {exercise.finals.map((letter) => (
+              <button
+                key={letter}
+                type="button"
+                className={`letter-chip${pickedFinal === letter ? ' is-picked' : ''}`}
+                onClick={() => chooseFinal(letter)}
+                disabled={checkState !== 'idle'}
+                style={showHint && letter === target.final ? { borderColor: 'var(--green)', color: 'var(--green)' } : undefined}
+                aria-pressed={pickedFinal === letter}
+              >
+                {letter}
+              </button>
             ))}
           </div>
-        </div>
-      </DndContext>
-
-      {/* 结果反馈 */}
-      {result && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          style={{ textAlign: 'center', marginTop: '16px' }}
-        >
-          {result === 'correct' ? (
-            <div>
-              <p style={{ fontSize: '20px', color: '#2E7D32', marginBottom: '16px' }}>
-                太棒了！{combo.result} = {combo.meaning} ✓
-              </p>
-              <Button variant="accent" onClick={nextQuestion}>下一题 →</Button>
-            </div>
-          ) : (
-            <div>
-              <p style={{ fontSize: '18px', color: '#C62828', marginBottom: '16px' }}>
-                再试一次吧！
-              </p>
-              <Button variant="secondary" onClick={reset}>重新拼读</Button>
-            </div>
-          )}
-        </motion.div>
-      )}
+        </Card>
+      </div>
     </div>
   )
 }

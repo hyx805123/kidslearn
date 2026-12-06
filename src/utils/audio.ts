@@ -148,11 +148,13 @@ class CDNTTSManager {
 
 export const cdnTTS = new CDNTTSManager()
 
-// ========== 本地拼音音频播放器（使用 digmandarin.com 标准发音）==========
+// ========== 本地拼音音频播放器（人声音源，四声 + 预生成拼读）==========
 class PinyinAudioPlayer {
   private _cache: Map<string, Howl> = new Map()
   private _currentSound: Howl | null = null
   private _enabled = true
+  private _sequenceId = 0
+  private _timer: ReturnType<typeof setTimeout> | null = null
 
   get enabled() { return this._enabled }
   set enabled(v: boolean) { this._enabled = v }
@@ -164,49 +166,134 @@ class PinyinAudioPlayer {
     return name.replace(/ü/g, 'v')
   }
 
-  /**
-   * 播放拼音音频（如 'b', 'a', 'zh', 'ang', 'zhi', 'ü' 等）
-   * 音频文件存储在 /audio/pinyin/{name}.mp3
-   */
-  playPinyin(name: string) {
-    if (!this._enabled || !name) return
-    const fileName = this.toFileName(name)
-    const url = `/audio/pinyin/${fileName}.mp3`
-    this.playUrl(url)
+  private url(name: string): string {
+    return `/audio/pinyin/${this.toFileName(name)}.mp3`
   }
 
-  /**
-   * 播放拼读组合的结果音频（如 'ba', 'ma', 'zhu' 等）
-   */
-  playCombo(result: string) {
-    if (!this._enabled || !result) return
-    const fileName = this.toFileName(result)
-    const url = `/audio/pinyin/${fileName}.mp3`
-    this.playUrl(url)
-  }
-
-  private playUrl(url: string) {
-    if (this._currentSound) {
-      this._currentSound.stop()
-    }
+  private getOrCreate(url: string): Howl {
     let howl = this._cache.get(url)
     if (!howl) {
       howl = new Howl({
         src: [url],
-        html5: true,
+        // 本地小文件用 Web Audio 解码，拼读衔接比 HTML5 Audio 更准
+        html5: false,
         volume: 1.0,
+        preload: true,
       })
       this._cache.set(url, howl)
     }
-    this._currentSound = howl
-    howl.play()
+    return howl
   }
 
-  stop() {
+  /**
+   * 播放单个拼音音频（声母、韵母或带声调的音节）
+   * 文件位于 /audio/pinyin/{name}.mp3
+   */
+  playPinyin(name: string) {
+    if (!this._enabled || !name) return
+    this.playUrl(this.url(name))
+  }
+
+  /**
+   * 播放拼读组合的结果音频（如 'ba1', 'she2' 等）
+   */
+  playCombo(result: string) {
+    this.playPinyin(result)
+  }
+
+  /**
+   * 依次播放多个音频，并在每段之间留出可听的停顿。
+   * 用于没有预生成拼读文件的组合。
+   */
+  playSequence(names: string[], gapMs = 480) {
+    if (!this._enabled || names.length === 0) return
+    this.cancel()
+
+    const sequenceId = this._sequenceId
+    let index = 0
+
+    const playNext = () => {
+      if (sequenceId !== this._sequenceId || index >= names.length) return
+      const name = names[index++]
+      const howl = this.getOrCreate(this.url(name))
+
+      howl.off('end')
+      howl.off('loaderror')
+
+      const advance = () => {
+        if (sequenceId !== this._sequenceId) return
+        if (index >= names.length) return
+        this._timer = setTimeout(playNext, gapMs)
+      }
+
+      howl.once('end', advance)
+      howl.once('loaderror', advance)
+      this._currentSound = howl
+      howl.stop()
+      howl.play()
+    }
+
+    playNext()
+  }
+
+  /**
+   * 拼读示范：优先播放预生成的「声母 — 韵母 — 完整音节」音频，
+   * 保证停顿和语速一致；没有对应文件时退回到顺序播放。
+   */
+  playBlend(initial: string, final: string, whole?: string) {
+    if (!this._enabled || !initial || !final) return
+
+    if (whole) {
+      this.cancel()
+      const sequenceId = this._sequenceId
+      const howl = this.getOrCreate(this.url(`blend-${initial}-${final}-${whole}`))
+
+      howl.off('end')
+      howl.off('loaderror')
+      howl.once('loaderror', () => {
+        if (sequenceId === this._sequenceId) {
+          this.playSequence([initial, final], 560)
+        }
+      })
+
+      this._currentSound = howl
+      howl.stop()
+      howl.play()
+      return
+    }
+
+    this.playSequence([initial, final], 560)
+  }
+
+  /** 预加载，减少第一次点击的等待 */
+  preload(names: string[]) {
+    names.forEach((name) => {
+      if (name) this.getOrCreate(this.url(name))
+    })
+  }
+
+  private cancel() {
+    this._sequenceId++
+    if (this._timer) {
+      clearTimeout(this._timer)
+      this._timer = null
+    }
     if (this._currentSound) {
       this._currentSound.stop()
       this._currentSound = null
     }
+  }
+
+  private playUrl(url: string) {
+    this.cancel()
+    const howl = this.getOrCreate(url)
+    this._currentSound = howl
+    howl.stop()
+    howl.play()
+  }
+
+  stop() {
+    this.cancel()
   }
 }
 

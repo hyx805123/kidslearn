@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { IDIOMS } from '@/constants/chinese-data'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
 import { Button } from '@/components/common/Button'
+import { Icon } from '@/components/ui/Icon'
 import { useSound } from '@/hooks/useSound'
+import { markViewed } from '@/utils/viewed'
 
 export function IdiomStory() {
   const [selectedIdx, setSelectedIdx] = useState(0)
@@ -12,84 +15,85 @@ export function IdiomStory() {
 
   const idiom = IDIOMS[selectedIdx]
 
-  return (
-    <div>
-      <h2 style={{ fontSize: '24px', marginBottom: '8px', color: '#C2185B' }}>成语故事</h2>
-      <p style={{ fontSize: '14px', color: '#666', marginBottom: '24px' }}>
-        每个成语背后都有一个有趣的故事
-      </p>
+  useEffect(() => {
+    markViewed('chinese-idioms', idiom.idiom)
+  }, [idiom.idiom])
 
-      {/* 成语列表 */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-          gap: '12px',
-          marginBottom: '32px',
-        }}
+  return (
+    <div className="page tone-chinese">
+      <PageHeader
+        kicker="语文 · 成语"
+        title="成语故事"
+        description="每个成语背后都有一个小故事。先看故事，再回来看意思，会记得更牢。"
       >
-        {IDIOMS.map((item, i) => (
-          <Card
+        <span className="pill pill--tone">{IDIOMS.length} 个成语</span>
+      </PageHeader>
+
+      <div className="segmented" role="tablist" aria-label="选择成语">
+        {IDIOMS.map((item, index) => (
+          <button
             key={item.idiom}
-            color={selectedIdx === i ? '#FCE4EC' : '#fff'}
+            type="button"
+            role="tab"
+            aria-selected={selectedIdx === index}
+            className={`segmented__item${selectedIdx === index ? ' is-active' : ''}`}
             onClick={() => {
-              setSelectedIdx(i)
+              setSelectedIdx(index)
               setShowStory(false)
               play('click')
             }}
-            style={{
-              padding: '16px',
-              textAlign: 'center',
-              border: selectedIdx === i ? '2px solid #C2185B' : '2px solid transparent',
-            }}
           >
-            <span style={{ fontSize: '18px', fontWeight: 700, color: '#333' }}>{item.idiom}</span>
-          </Card>
+            {item.idiom}
+          </button>
         ))}
       </div>
 
-      {/* 成语详情 */}
       <AnimatePresence mode="wait">
         <motion.div
           key={idiom.idiom}
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}
         >
-          <Card color="#fff" style={{ padding: '32px' }}>
-            <h3 style={{ fontSize: '28px', color: '#C2185B', textAlign: 'center', marginBottom: '8px' }}>
-              {idiom.idiom}
-            </h3>
-            <p style={{ textAlign: 'center', color: '#666', fontSize: '14px', marginBottom: '16px' }}>
+          <Card tape>
+            <h2 style={{ fontSize: 28, color: 'var(--plum)' }}>{idiom.idiom}</h2>
+            <p className="pinyin muted" style={{ fontSize: 15, marginTop: 2 }}>
               {idiom.pinyin}
             </p>
-            <p style={{ fontSize: '16px', color: '#333', marginBottom: '16px', lineHeight: 1.8 }}>
-              <strong>释义：</strong>{idiom.meaning}
+
+            <div className="divider" style={{ margin: '18px 0' }} />
+
+            <p style={{ fontSize: 16, lineHeight: 1.9 }}>
+              <strong>释义：</strong>
+              {idiom.meaning}
             </p>
 
             {!showStory ? (
-              <div style={{ textAlign: 'center' }}>
-                <Button variant="secondary" onClick={() => { setShowStory(true); play('pop') }}>
-                  📖 看故事
+              <div style={{ marginTop: 18 }}>
+                <Button
+                  variant="secondary"
+                  onClick={() => { setShowStory(true); play('pop') }}
+                  icon={<Icon name="book" size={16} />}
+                >
+                  看故事
                 </Button>
               </div>
             ) : (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-              >
-                <div style={{
-                  background: '#FFF8E1',
-                  borderRadius: '16px',
-                  padding: '24px',
-                  marginBottom: '16px',
-                }}>
-                  <p style={{ fontSize: '16px', color: '#333', lineHeight: 2 }}>
-                    {idiom.story}
-                  </p>
+              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
+                <div
+                  style={{
+                    marginTop: 18,
+                    padding: '18px 20px',
+                    background: 'var(--gold-soft)',
+                    border: '1px dashed var(--rule-strong)',
+                    borderRadius: 12,
+                  }}
+                >
+                  <p style={{ fontSize: 15, lineHeight: 2 }}>{idiom.story}</p>
                 </div>
-                <p style={{ fontSize: '14px', color: '#666', fontStyle: 'italic' }}>
-                  <strong>造句：</strong>{idiom.example}
+                <p style={{ marginTop: 14, fontSize: 14, color: 'var(--ink-2)' }}>
+                  <strong>造句：</strong>
+                  {idiom.example}
                 </p>
               </motion.div>
             )}

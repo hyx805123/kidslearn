@@ -1,14 +1,34 @@
-import React from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 
 interface ModalProps {
   open: boolean
   onClose: () => void
-  children: React.ReactNode
+  children: ReactNode
   title?: string
 }
 
 export function Modal({ open, onClose, children, title }: ModalProps) {
+  const cardRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    const timer = window.setTimeout(() => {
+      const focusable = cardRef.current?.querySelector<HTMLElement>(
+        'input, textarea, select, button, a[href], [tabindex]:not([tabindex="-1"])',
+      )
+      focusable?.focus({ preventScroll: true })
+    }, 80)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.clearTimeout(timer)
+    }
+  }, [open, onClose])
+
   return (
     <AnimatePresence>
       {open && (
@@ -17,40 +37,21 @@ export function Modal({ open, onClose, children, title }: ModalProps) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.4)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '16px',
-          }}
+          className="modal-backdrop"
         >
           <motion.div
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.8, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 25 }}
+            ref={cardRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            initial={{ scale: 0.94, opacity: 0, y: 10 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+            exit={{ scale: 0.94, opacity: 0, y: 10 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 26 }}
             onClick={(e) => e.stopPropagation()}
-            style={{
-              background: '#fff',
-              borderRadius: '24px',
-              padding: '32px',
-              maxWidth: '480px',
-              width: '100%',
-              maxHeight: '80vh',
-              overflow: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-            }}
+            className="modal-card"
           >
-            {title && (
-              <h2 style={{ margin: '0 0 16px', fontSize: '24px', color: '#333', textAlign: 'center' }}>
-                {title}
-              </h2>
-            )}
+            {title && <h2 className="modal-title">{title}</h2>}
             {children}
           </motion.div>
         </motion.div>

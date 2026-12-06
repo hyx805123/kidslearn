@@ -1,18 +1,29 @@
-import { useState, useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { motion } from 'framer-motion'
 import { WORDS } from '@/constants/english-data'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
 import { Button } from '@/components/common/Button'
 import { Confetti } from '@/components/common/Confetti'
+import { Icon } from '@/components/ui/Icon'
 import { useSound } from '@/hooks/useSound'
 import { useUserStore } from '@/store/useUserStore'
 import { cdnTTS } from '@/utils/audio'
 import { shuffleArray } from '@/utils/random'
+import { recordPractice } from '@/services/progress'
+import { checkBadges } from '@/utils/badge-checker'
 
 interface LetterTile {
   id: string
   letter: string
   used: boolean
+}
+
+function createTiles(word: typeof WORDS[0]): LetterTile[] {
+  const extras = ['x', 'z', 'q', 'w', 'y', 'k'].filter(c => !word.letters.includes(c)).slice(0, 2)
+  const letters = [...word.letters, ...extras]
+  const shuffled = shuffleArray(letters, Math.random)
+  return shuffled.map((letter, i) => ({ id: `tile-${i}-${letter}-${Date.now()}`, letter, used: false }))
 }
 
 export function WordBuilder() {
@@ -27,63 +38,6 @@ export function WordBuilder() {
   const { play, comboCorrect, comboWrong } = useSound()
   const { addExp } = useUserStore()
 
-  function createTiles(w: typeof WORDS[0]): LetterTile[] {
-    // 添加2个干扰字母
-    const extras = ['x', 'z', 'q', 'w', 'y', 'k'].filter(c => !w.letters.includes(c)).slice(0, 2)
-    const letters = [...w.letters, ...extras]
-    const shuffled = shuffleArray(letters, Math.random)
-    return shuffled.map((letter, i) => ({ id: `tile-${i}-${letter}-${Date.now()}`, letter, used: false }))
-  }
-
-  // 点击字母 -> 自动填入下一个空槽
-  const handleTileClick = (tileId: string) => {
-    if (result) return
-    const tile = tiles.find(t => t.id === tileId)
-    if (!tile || tile.used) return
-
-    // 找到第一个空槽
-    const emptyIdx = slots.indexOf(null)
-    if (emptyIdx === -1) return
-
-    // 标记 tile 为已使用
-    const newTiles = tiles.map(t => t.id === tileId ? { ...t, used: true } : t)
-    setTiles(newTiles)
-
-    // 填入槽位
-    const newSlots = [...slots]
-    newSlots[emptyIdx] = tile.letter
-    setSlots(newSlots)
-
-    play('click')
-
-    // 检查是否拼完
-    checkWord(newSlots)
-  }
-
-  // 点击已填入的槽位 -> 退回字母
-  const handleSlotClick = (slotIdx: number) => {
-    if (result) return
-    const letter = slots[slotIdx]
-    if (!letter) return
-
-    // 清空槽位
-    const newSlots = [...slots]
-    newSlots[slotIdx] = null
-    setSlots(newSlots)
-
-    // 简化：找到第一个匹配且 used 的 tile 恢复
-    let restored = false
-    const finalTiles = tiles.map(t => {
-      if (!restored && t.used && t.letter === letter) {
-        restored = true
-        return { ...t, used: false }
-      }
-      return t
-    })
-    setTiles(finalTiles)
-    play('pop')
-  }
-
   const checkWord = useCallback((newSlots: (string | null)[]) => {
     if (newSlots.some(s => s === null)) return
     const spelled = newSlots.join('')
@@ -93,15 +47,71 @@ export function WordBuilder() {
       setShowConfetti(true)
       comboCorrect()
       addExp(10)
-      // 朗读单词
+      void recordPractice({
+        subject: 'english',
+        moduleId: 'words',
+        correct: 1,
+        total: 1,
+      }).then(() => checkBadges())
       setTimeout(() => {
         cdnTTS.speakEnglish(word.english)
       }, 500)
     } else {
       setResult('wrong')
       comboWrong()
+      void recordPractice({
+        subject: 'english',
+        moduleId: 'words',
+        correct: 0,
+        total: 1,
+      })
+      void import('@/utils/wrongAnswer').then(({ recordWrongAnswer }) =>
+        recordWrongAnswer({
+          subject: 'english',
+          questionType: 'word-spelling',
+          question: `拼出「${word.chinese}」`,
+          userAnswer: spelled,
+          correctAnswer: word.english,
+        })
+      )
     }
   }, [word, comboCorrect, comboWrong, addExp])
+
+  const handleTileClick = (tileId: string) => {
+    if (result) return
+    const tile = tiles.find(t => t.id === tileId)
+    if (!tile || tile.used) return
+
+    const emptyIdx = slots.indexOf(null)
+    if (emptyIdx === -1) return
+
+    setTiles(tiles.map(t => t.id === tileId ? { ...t, used: true } : t))
+    const newSlots = [...slots]
+    newSlots[emptyIdx] = tile.letter
+    setSlots(newSlots)
+    play('click')
+    checkWord(newSlots)
+  }
+
+  const handleSlotClick = (slotIdx: number) => {
+    if (result) return
+    const letter = slots[slotIdx]
+    if (!letter) return
+
+    const newSlots = [...slots]
+    newSlots[slotIdx] = null
+    setSlots(newSlots)
+
+    let restored = false
+    setTiles(tiles.map(t => {
+      if (!restored && t.used && t.letter === letter) {
+        restored = true
+        return { ...t, used: false }
+      }
+      return t
+    }))
+    play('pop')
+  }
 
   const nextWord = () => {
     const nextIdx = (wordIdx + 1) % WORDS.length
@@ -119,109 +129,101 @@ export function WordBuilder() {
   }
 
   return (
-    <div>
+    <div className="page tone-english">
       <Confetti fire={showConfetti} />
+      <PageHeader
+        kicker="英语 · 单词"
+        title="把字母拼成单词"
+        description="点击字母按顺序填入空格。点已填的字母可以退回。拼对后会朗读这个单词。"
+      >
+        <span className="pill pill--tone">已拼出 {score} 个</span>
+      </PageHeader>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h2 style={{ fontSize: '24px', color: '#2E7D32' }}>单词构建</h2>
-        <span style={{ fontSize: '16px', color: '#666' }}>得分: {score}</span>
-      </div>
+      <Card tape>
+        <div className="row row--between" style={{ alignItems: 'flex-start' }}>
+          <div>
+            <span className="pill">
+              {word.category === 'animals' ? '动物' : word.category === 'fruits' ? '水果' : word.category === 'colors' ? '颜色' : word.category === 'food' ? '食物' : word.category === 'nature' ? '自然' : '常用词'}
+            </span>
+            <h2 style={{ fontSize: 26, marginTop: 8 }}>拼出：{word.chinese}</h2>
+            <p className="card-note">这个单词有 {word.letters.length} 个字母。</p>
+          </div>
+          <SliderHint letters={word.letters.length} />
+        </div>
 
-      <Card color="#fff" style={{ padding: '32px', textAlign: 'center', marginBottom: '24px' }}>
-        <span style={{ fontSize: '48px', display: 'block', marginBottom: '12px' }}>
-          {word.category === 'animals' ? '🐾' : word.category === 'fruits' ? '🍎' : word.category === 'colors' ? '🎨' : word.category === 'food' ? '🍕' : word.category === 'nature' ? '🌿' : '📦'}
-        </span>
-        <p style={{ fontSize: '20px', color: '#333', marginBottom: '8px' }}>
-          拼出: <strong>{word.chinese}</strong>
-        </p>
-        <p style={{ fontSize: '14px', color: '#999' }}>
-          点击字母按顺序拼写，点击已填字母可退回
-        </p>
+        <div className="divider" style={{ margin: '20px 0' }} />
+
+        <div className="row" style={{ justifyContent: 'center', marginBottom: 22 }}>
+          {slots.map((value, index) => (
+            <button
+              key={index}
+              type="button"
+              className={`letter-chip${value ? ' is-picked' : ''}`}
+              onClick={() => handleSlotClick(index)}
+              style={{ minWidth: 48, minHeight: 52, width: 48, opacity: value ? 1 : 0.6 }}
+              aria-label={value ? `第 ${index + 1} 个字母 ${value}，点击退回` : `第 ${index + 1} 个空格`}
+            >
+              {value ?? '·'}
+            </button>
+          ))}
+        </div>
+
+        <div className="row" style={{ justifyContent: 'center' }}>
+          {tiles.map((tile) => (
+            <motion.button
+              key={tile.id}
+              type="button"
+              whileTap={!tile.used ? { scale: 0.92 } : undefined}
+              onClick={() => handleTileClick(tile.id)}
+              disabled={tile.used}
+              className={`letter-chip${tile.used ? ' is-used' : ''}`}
+              style={{ width: 48, height: 52, minWidth: 48, minHeight: 52 }}
+              aria-label={`字母 ${tile.letter}`}
+            >
+              {tile.letter}
+            </motion.button>
+          ))}
+        </div>
+
+        {result && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            style={{ textAlign: 'center', marginTop: 22 }}
+          >
+            {result === 'correct' ? (
+              <>
+                <p style={{ color: 'var(--success)', fontWeight: 800, fontSize: 18 }}>
+                  拼对了！{word.english} = {word.chinese}
+                </p>
+                <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
+                  <Button variant="accent" onClick={nextWord} icon={<Icon name="arrowRight" size={16} />}>
+                    下一个单词
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ color: 'var(--danger)', fontWeight: 800 }}>顺序不对，再试一次。</p>
+                <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
+                  <Button variant="ghost" onClick={resetWord} icon={<Icon name="refresh" size={16} />}>
+                    重新拼写
+                  </Button>
+                </div>
+              </>
+            )}
+          </motion.div>
+        )}
       </Card>
+    </div>
+  )
+}
 
-      {/* 拼写槽 - 可点击退回 */}
-      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginBottom: '24px', flexWrap: 'wrap' }}>
-        {slots.map((val, i) => (
-          <motion.button
-            key={i}
-            whileTap={val ? { scale: 0.9 } : undefined}
-            onClick={() => handleSlotClick(i)}
-            style={{
-              width: '48px',
-              height: '48px',
-              border: val ? '3px solid #2E7D32' : '3px dashed #bbb',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: val ? '#C8E6C9' : '#fafafa',
-              fontSize: '24px',
-              fontWeight: 700,
-              color: '#2E7D32',
-              cursor: val ? 'pointer' : 'default',
-              transition: 'all 0.2s',
-            }}
-          >
-            {val || <span style={{ color: '#ccc', fontSize: '14px' }}>{i + 1}</span>}
-          </motion.button>
-        ))}
-      </div>
-
-      {/* 可点击字母 */}
-      <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '24px' }}>
-        {tiles.map((tile) => (
-          <motion.button
-            key={tile.id}
-            whileHover={!tile.used ? { scale: 1.1 } : undefined}
-            whileTap={!tile.used ? { scale: 0.9 } : undefined}
-            onClick={() => handleTileClick(tile.id)}
-            disabled={tile.used}
-            style={{
-              width: '48px',
-              height: '48px',
-              background: tile.used ? '#e0e0e0' : '#fff',
-              border: tile.used ? '3px solid #e0e0e0' : '3px solid #66BB6A',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '24px',
-              fontWeight: 700,
-              color: tile.used ? '#bbb' : '#2E7D32',
-              cursor: tile.used ? 'default' : 'pointer',
-              opacity: tile.used ? 0.5 : 1,
-              transition: 'all 0.2s',
-              boxShadow: tile.used ? 'none' : '0 2px 8px rgba(0,0,0,0.1)',
-            }}
-          >
-            {tile.letter}
-          </motion.button>
-        ))}
-      </div>
-
-      {result && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          style={{ textAlign: 'center' }}
-        >
-          {result === 'correct' ? (
-            <div>
-              <p style={{ fontSize: '20px', color: '#2E7D32', marginBottom: '16px' }}>
-                Excellent! {word.english} = {word.chinese}
-              </p>
-              <Button variant="accent" onClick={nextWord}>Next Word →</Button>
-            </div>
-          ) : (
-            <div>
-              <p style={{ fontSize: '18px', color: '#C62828', marginBottom: '16px' }}>
-                顺序不对，再试试!
-              </p>
-              <Button variant="secondary" onClick={resetWord}>重新拼写</Button>
-            </div>
-          )}
-        </motion.div>
-      )}
+function SliderHint({ letters }: { letters: number }) {
+  return (
+    <div className="stat" style={{ minWidth: 90 }}>
+      <div className="stat__value">{letters}</div>
+      <div className="stat__label">个字母</div>
     </div>
   )
 }

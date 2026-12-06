@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ALPHABET } from '@/constants/english-data'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
 import { Button } from '@/components/common/Button'
+import { Icon } from '@/components/ui/Icon'
 import { useSound } from '@/hooks/useSound'
 import { cdnTTS } from '@/utils/audio'
+import { markViewed } from '@/utils/viewed'
 
 export function AlphabetLearn() {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null)
@@ -12,98 +15,85 @@ export function AlphabetLearn() {
 
   const letter = selectedIdx !== null ? ALPHABET[selectedIdx] : null
 
+  const select = (index: number) => {
+    const item = ALPHABET[index]
+    setSelectedIdx(index)
+    play('click')
+    markViewed('alphabet', item.upper)
+    cdnTTS.speakEnglish(item.upper)
+  }
+
   const speakLetter = () => {
     if (!letter) return
-    // 先读字母名，再读代表单词
     cdnTTS.speakSequence([letter.upper, letter.word], 'en')
   }
 
   return (
-    <div>
-      <h2 style={{ fontSize: '24px', marginBottom: '8px', color: '#2E7D32' }}>字母学习</h2>
-      <p style={{ fontSize: '14px', color: '#666', marginBottom: '24px' }}>
-        点击字母卡片学习发音和单词
-      </p>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))',
-          gap: '8px',
-          marginBottom: '32px',
-        }}
+    <div className="page tone-english">
+      <PageHeader
+        kicker="英语 · 字母"
+        title="26 个字母"
+        description="点击字母听发音。每个字母都有一个代表单词，先听字母名，再听单词。"
       >
-        {ALPHABET.map((item, i) => (
+        <span className="pill pill--tone">{ALPHABET.length} 个字母</span>
+      </PageHeader>
+
+      <div className="letter-grid" aria-label="字母列表">
+        {ALPHABET.map((item, index) => (
           <motion.button
             key={item.upper}
-            whileHover={{ scale: 1.15 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={() => {
-              setSelectedIdx(i)
-              play('click')
-              // 选中时自动朗读字母
-              cdnTTS.speakEnglish(item.upper)
-            }}
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '12px',
-              border: selectedIdx === i ? '3px solid #2E7D32' : '2px solid #c8e6c9',
-              background: selectedIdx === i ? '#E8F5E9' : '#fff',
-              fontSize: '22px',
-              fontWeight: 700,
-              color: '#2E7D32',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+            type="button"
+            whileTap={{ scale: 0.94 }}
+            onClick={() => select(index)}
+            className={`letter-tile${selectedIdx === index ? ' is-active' : ''}`}
+            aria-label={`字母 ${item.upper}，单词 ${item.word}`}
+            aria-pressed={selectedIdx === index}
           >
             {item.upper}
           </motion.button>
         ))}
       </div>
 
-      <AnimatePresence>
-        {letter && (
+      <AnimatePresence mode="wait">
+        {letter ? (
           <motion.div
             key={letter.upper}
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
+            exit={{ opacity: 0, y: -8 }}
           >
-            <Card color="#fff" style={{ textAlign: 'center', padding: '40px' }}>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', marginBottom: '24px' }}>
-                <motion.span
-                  initial={{ scale: 0.5 }}
-                  animate={{ scale: 1 }}
-                  transition={{ type: 'spring', stiffness: 300 }}
-                  style={{ fontSize: '80px', fontWeight: 700, color: '#2E7D32' }}
-                >
+            <Card tape>
+              <div className="row" style={{ alignItems: 'flex-end', gap: 18 }}>
+                <span style={{ fontSize: 84, fontWeight: 800, lineHeight: 1, color: 'var(--green)' }}>
                   {letter.upper}
-                </motion.span>
-                <motion.span
-                  initial={{ scale: 0.5 }}
-                  animate={{ scale: 1 }}
-                  transition={{ type: 'spring', stiffness: 300, delay: 0.1 }}
-                  style={{ fontSize: '80px', fontWeight: 700, color: '#66BB6A' }}
-                >
+                </span>
+                <span style={{ fontSize: 84, fontWeight: 800, lineHeight: 1, color: 'var(--ink-3)' }}>
                   {letter.lower}
-                </motion.span>
+                </span>
               </div>
 
-              <p style={{ fontSize: '16px', color: '#666', marginBottom: '8px' }}>
-                音标: <strong>{letter.phonetic}</strong>
-              </p>
-              <p style={{ fontSize: '18px', color: '#333', marginBottom: '16px' }}>
-                {letter.word} = {letter.wordChinese}
-              </p>
+              <div className="divider" style={{ margin: '18px 0' }} />
 
-              <Button variant="accent" onClick={speakLetter}>
-                🔊 Play Sound
-              </Button>
+              <div className="stack" style={{ gap: 8 }}>
+                <p className="muted" style={{ fontSize: 14 }}>
+                  音标 <strong className="pinyin">{letter.phonetic}</strong>
+                </p>
+                <p style={{ fontSize: 20, fontWeight: 700 }}>
+                  {letter.word} <span className="muted" style={{ fontWeight: 400 }}>= {letter.wordChinese}</span>
+                </p>
+              </div>
+
+              <div className="row" style={{ marginTop: 20 }}>
+                <Button variant="accent" onClick={speakLetter} icon={<Icon name="sound" size={16} />}>
+                  播放字母和单词
+                </Button>
+              </div>
             </Card>
           </motion.div>
+        ) : (
+          <Card tint className="empty">
+            点上面的任意字母开始。
+          </Card>
         )}
       </AnimatePresence>
     </div>

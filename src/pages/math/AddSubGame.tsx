@@ -1,17 +1,20 @@
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { MATH_LEVELS, generateQuestion, generateWrongAnswers, type MathQuestion, type MathLevel } from '@/constants/math-levels'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Button } from '@/components/common/Button'
 import { Card } from '@/components/common/Card'
 import { ProgressBar } from '@/components/common/ProgressBar'
 import { Confetti } from '@/components/common/Confetti'
 import { ScoreEffect } from '@/components/common/ScoreEffect'
+import { Icon } from '@/components/ui/Icon'
 import { useSound } from '@/hooks/useSound'
 import { useUserStore } from '@/store/useUserStore'
 import { shuffleArray } from '@/utils/random'
+import { recordPractice } from '@/services/progress'
+import { checkBadges } from '@/utils/badge-checker'
 
-// 根据 URL 参数获取对应的关卡组
 function getLevelsForGroup(group: string | null): MathLevel[] {
   switch (group) {
     case 'add10':
@@ -23,14 +26,12 @@ function getLevelsForGroup(group: string | null): MathLevel[] {
     case 'sub20':
       return MATH_LEVELS.filter(l => l.type === 'sub' && l.maxNum > 10 && l.maxNum <= 20)
     case 'mix20':
-      // 只匹配有 ops=['+','-'] 的加减混合关卡，范围 <=20
       return MATH_LEVELS.filter(l => l.ops && l.maxNum <= 20)
     case 'add100':
       return MATH_LEVELS.filter(l => l.type === 'add' && l.maxNum > 20)
     case 'sub100':
       return MATH_LEVELS.filter(l => l.type === 'sub' && l.maxNum > 20)
     case 'mix100':
-      // 连加连减混合：有 ops=['+','-'] 且范围 >20
       return MATH_LEVELS.filter(l => l.ops && l.maxNum > 20)
     case 'mul':
       return MATH_LEVELS.filter(l => l.type === 'mul')
@@ -41,17 +42,23 @@ function getLevelsForGroup(group: string | null): MathLevel[] {
 
 function getGroupTitle(group: string | null): string {
   switch (group) {
-    case 'add10': return '10以内加法'
-    case 'sub10': return '10以内减法'
-    case 'add20': return '20以内加法'
-    case 'sub20': return '20以内减法'
-    case 'mix20': return '20以内加减混合'
-    case 'add100': return '100以内加法'
-    case 'sub100': return '100以内减法'
-    case 'mix100': return '连加连减混合运算'
+    case 'add10': return '10 以内加法'
+    case 'sub10': return '10 以内减法'
+    case 'add20': return '20 以内加法'
+    case 'sub20': return '20 以内减法'
+    case 'mix20': return '20 以内加减混合'
+    case 'add100': return '100 以内加法'
+    case 'sub100': return '100 以内减法'
+    case 'mix100': return '连加连减混合'
     case 'mul': return '乘法表练习'
     default: return '加减法闯关'
   }
+}
+
+function makeQuestion(level: MathLevel) {
+  const question = generateQuestion(level)
+  const wrongs = generateWrongAnswers(question.answer, 3)
+  return { question, options: shuffleArray([question.answer, ...wrongs], Math.random) }
 }
 
 export function AddSubGame() {
@@ -67,202 +74,233 @@ export function AddSubGame() {
 
   const [levelIdx, setLevelIdx] = useState(0)
   const [questionIdx, setQuestionIdx] = useState(0)
-
-  const [initialData] = useState(() => {
-    const q = generateQuestion(levels[0])
-    const wrongs = generateWrongAnswers(q.answer, 3)
-    return { q, opts: shuffleArray([q.answer, ...wrongs], Math.random) }
-  })
-  const [question, setQuestion] = useState<MathQuestion>(initialData.q)
-  const [options, setOptions] = useState<number[]>(initialData.opts)
+  const initial = useMemo(() => makeQuestion(levels[0]), [levels])
+  const [question, setQuestion] = useState<MathQuestion>(initial.question)
+  const [options, setOptions] = useState<number[]>(initial.options)
   const [selected, setSelected] = useState<number | null>(null)
   const [score, setScore] = useState(0)
   const [streak, setStreak] = useState(0)
   const [showConfetti, setShowConfetti] = useState(false)
   const [levelComplete, setLevelComplete] = useState(false)
   const [comboText, setComboText] = useState<string | null>(null)
+  const levelStartedAt = useRef(Date.now())
   const { comboCorrect, comboWrong, comboReset } = useSound()
   const { addExp } = useUserStore()
 
   const level = levels[levelIdx]
 
-  const nextQuestion = useCallback(() => {
-    if (questionIdx + 1 >= level.questionCount) {
-      setLevelComplete(true)
-      setShowConfetti(true)
-      return
-    }
-    const q = generateQuestion(level)
-    const wrongs = generateWrongAnswers(q.answer, 3)
-    setQuestion(q)
-    setOptions(shuffleArray([q.answer, ...wrongs], Math.random))
-    setQuestionIdx(i => i + 1)
+  // 从 ?group=add10 切换到 ?group=sub10 时路由组件不会重建，需要手动重置关卡
+  useEffect(() => {
+    const next = makeQuestion(levels[0])
+    setLevelIdx(0)
+    setQuestionIdx(0)
+    setQuestion(next.question)
+    setOptions(next.options)
     setSelected(null)
-  }, [questionIdx, level])
+    setScore(0)
+    setStreak(0)
+    setLevelComplete(false)
+    setShowConfetti(false)
+    setComboText(null)
+    comboReset()
+    levelStartedAt.current = Date.now()
+  }, [levels, comboReset])
+
+  const recordLevel = useCallback((correct: number, currentStreak: number) => {
+    const duration = Math.round((Date.now() - levelStartedAt.current) / 1000)
+    void recordPractice({
+      subject: 'math',
+      moduleId: 'addsub',
+      correct,
+      total: level.questionCount,
+      duration,
+    }).then(() => checkBadges({ mathStreak: currentStreak }))
+  }, [level.questionCount])
 
   const handleSelect = (val: number) => {
     if (selected !== null) return
     setSelected(val)
 
-    if (val === question.answer) {
+    const isCorrect = val === question.answer
+    const newStreak = isCorrect ? streak + 1 : 0
+    const nextScore = isCorrect ? score + 1 : score
+
+    if (isCorrect) {
       const result = comboCorrect()
       if (result) {
         setComboText(result.phrase)
-        setTimeout(() => setComboText(null), 1200)
+        setTimeout(() => setComboText(null), 1100)
       }
-      setScore(s => s + 1)
-      const newStreak = streak + 1
+      setScore(nextScore)
       setStreak(newStreak)
-      addExp(streak >= 5 ? 15 : 10)
-      // 连续答对10题触发徽章
+      addExp(newStreak >= 5 ? 15 : 10)
       if (newStreak === 10) {
-        import('@/utils/badge-checker').then(({ checkBadges }) => checkBadges({ mathStreak: 10 }))
+        void checkBadges({ mathStreak: 10 })
       }
     } else {
       comboWrong()
       setStreak(0)
-      import('@/utils/wrongAnswer').then(({ recordWrongAnswer }) =>
-        recordWrongAnswer({ subject: 'math', questionType: 'addition', question: question.displayText, userAnswer: String(val), correctAnswer: String(question.answer) })
+      void import('@/utils/wrongAnswer').then(({ recordWrongAnswer }) =>
+        recordWrongAnswer({
+          subject: 'math',
+          questionType: 'addition',
+          question: question.displayText,
+          userAnswer: String(val),
+          correctAnswer: String(question.answer),
+        })
       )
     }
 
-    setTimeout(nextQuestion, 1200)
+    setTimeout(() => {
+      if (questionIdx + 1 >= level.questionCount) {
+        setLevelComplete(true)
+        setShowConfetti(true)
+        recordLevel(nextScore, newStreak)
+      } else {
+        const next = makeQuestion(level)
+        setQuestion(next.question)
+        setOptions(next.options)
+        setQuestionIdx(i => i + 1)
+        setSelected(null)
+      }
+    }, 1200)
+  }
+
+  const startLevel = (index: number) => {
+    const nextLevel = levels[index]
+    const next = makeQuestion(nextLevel)
+    setLevelIdx(index)
+    setQuestionIdx(0)
+    setQuestion(next.question)
+    setOptions(next.options)
+    setScore(0)
+    setStreak(0)
+    setSelected(null)
+    setLevelComplete(false)
+    setShowConfetti(false)
+    setComboText(null)
+    comboReset()
+    levelStartedAt.current = Date.now()
   }
 
   const nextLevel = () => {
-    if (levelIdx + 1 < levels.length) {
-      setLevelIdx(i => i + 1)
-      setQuestionIdx(0)
-      setScore(0)
-      setStreak(0)
-      setLevelComplete(false)
-      setShowConfetti(false)
-      comboReset()
-      const q = generateQuestion(levels[levelIdx + 1])
-      const wrongs = generateWrongAnswers(q.answer, 3)
-      setQuestion(q)
-      setOptions(shuffleArray([q.answer, ...wrongs], Math.random))
-      setSelected(null)
-    }
+    if (levelIdx + 1 < levels.length) startLevel(levelIdx + 1)
   }
 
   if (levelComplete) {
+    const hasNext = levelIdx + 1 < levels.length
     return (
-      <div style={{ textAlign: 'center', padding: '40px 0' }}>
+      <div className="page tone-math">
         <Confetti fire={showConfetti} />
-        <motion.div initial={{ scale: 0.5 }} animate={{ scale: 1 }}>
-          <span style={{ fontSize: '64px', display: 'block', marginBottom: '16px' }}>🎉</span>
-          <h2 style={{ fontSize: '28px', marginBottom: '12px' }}>关卡完成！</h2>
-          <p style={{ fontSize: '18px', color: '#666', marginBottom: '8px' }}>{level.name}</p>
-          <p style={{ fontSize: '22px', color: '#E65100', marginBottom: '24px' }}>
-            得分：{score} / {level.questionCount}
-          </p>
-          {streak >= 5 && (
-            <p style={{ fontSize: '14px', color: '#FFA726', marginBottom: '16px' }}>
-              连续答对 {streak} 题！经验加成！
-            </p>
-          )}
-          {levelIdx + 1 < levels.length ? (
-            <Button variant="secondary" onClick={nextLevel}>下一关 →</Button>
-          ) : (
-            <Button onClick={() => window.location.reload()}>全部完成！再来一次</Button>
-          )}
-        </motion.div>
+        <PageHeader kicker="数学 · 闯关" title={title} description={level.name} />
+        <Card tape className="result">
+          <div className="result__stamp" style={{ animation: 'stampIn 0.5s ease' }}>
+            <Icon name="check" size={40} />
+          </div>
+          <h2 className="result__title">这一关完成了</h2>
+          <p className="result__score">{score} / {level.questionCount}</p>
+          <p className="result__note">{level.name}{streak >= 5 ? ` · 连续答对 ${streak} 题` : ''}</p>
+          <div className="result__actions">
+            {hasNext ? (
+              <Button onClick={nextLevel} icon={<Icon name="arrowRight" size={16} />}>
+                下一关
+              </Button>
+            ) : (
+              <Button onClick={() => startLevel(0)} icon={<Icon name="refresh" size={16} />}>
+                从头再来
+              </Button>
+            )}
+          </div>
+        </Card>
       </div>
     )
   }
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-        <div>
-          <h2 style={{ fontSize: '20px', color: '#E65100' }}>{title}</h2>
-          <p style={{ fontSize: '13px', color: '#999', marginTop: '2px' }}>{level.name}</p>
+    <div className="page tone-math">
+      <PageHeader
+        kicker="数学 · 闯关"
+        title={title}
+        description={`${level.name} · 共 ${level.questionCount} 题`}
+      >
+        <span className="pill pill--tone">第 {levelIdx + 1} / {levels.length} 关</span>
+      </PageHeader>
+
+      <div className="row row--between">
+        <div className="stat-row">
+          <div className="stat">
+            <div className="stat__value">{score}</div>
+            <div className="stat__label">答对</div>
+          </div>
+          <div className="stat">
+            <div className="stat__value">{streak}</div>
+            <div className="stat__label">连对</div>
+          </div>
         </div>
-        <span style={{
-          fontSize: '18px',
-          fontWeight: 700,
-          color: streak >= 5 ? '#E91E63' : streak >= 3 ? '#FF6D00' : '#FF8F00',
-          position: 'relative',
-          background: 'linear-gradient(135deg, #FFF8E1, #FFECB3)',
-          padding: '4px 14px',
-          borderRadius: '20px',
-          boxShadow: '0 2px 8px rgba(255,152,0,0.2)',
-        }}>
-          {streak >= 3 && <span>🔥×{streak} </span>}
-          ⭐ {score}
-          <ScoreEffect trigger={score} points={streak >= 5 ? 15 : 10} />
+        <span className="pill" style={{ color: streak >= 5 ? 'var(--red)' : 'var(--ink-2)' }}>
+          {streak >= 5 ? '连对加成 ×1.5' : '连续答对 5 题有加成'}
         </span>
       </div>
 
-      <ProgressBar value={questionIdx / level.questionCount} color="#FFA726" />
+      <ProgressBar
+        value={questionIdx / level.questionCount}
+        segments={level.questionCount}
+        label={`第 ${questionIdx + 1} / ${level.questionCount} 题`}
+        showPercent
+      />
 
-      <Card color="#fff" style={{ padding: '48px 32px', textAlign: 'center', margin: '24px 0', position: 'relative', overflow: 'visible' }}>
-        {/* Combo 文字弹出 */}
+      <Card style={{ position: 'relative', padding: '44px 28px' }}>
+        <ScoreEffect trigger={score} points={streak >= 5 ? 15 : 10} />
         <AnimatePresence>
           {comboText && (
             <motion.div
-              key={comboText + questionIdx}
-              initial={{ scale: 0.3, opacity: 0, y: 20 }}
-              animate={{ scale: 1.2, opacity: 1, y: -30 }}
-              exit={{ scale: 0.8, opacity: 0, y: -60 }}
-              transition={{ duration: 0.4, type: 'spring', stiffness: 300 }}
+              key={comboText}
+              initial={{ opacity: 0, y: 8, scale: 0.9 }}
+              animate={{ opacity: 1, y: -4, scale: 1 }}
+              exit={{ opacity: 0, y: -20 }}
               style={{
                 position: 'absolute',
-                top: '-10px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                fontSize: '28px',
-                fontWeight: 900,
-                color: streak >= 5 ? '#E91E63' : streak >= 3 ? '#FF9800' : '#4CAF50',
-                textShadow: '0 2px 8px rgba(0,0,0,0.2)',
-                zIndex: 10,
-                whiteSpace: 'nowrap',
+                top: 14,
+                right: 18,
+                color: 'var(--red)',
+                fontFamily: 'var(--font-hand)',
+                fontSize: 20,
+                fontWeight: 700,
               }}
             >
-              {comboText}! 🎯
+              {comboText}!
             </motion.div>
           )}
         </AnimatePresence>
         <motion.div
           key={`${levelIdx}-${questionIdx}`}
-          initial={{ scale: 0.8, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
         >
-          <span style={{ fontSize: '48px', fontWeight: 700, color: '#333' }}>
-            {question.displayText}
-          </span>
+          <p className="equation">{question.displayText}</p>
         </motion.div>
       </Card>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-        {options.map((opt, idx) => {
-          let bg = '#FFF3E0'
-          let border = '3px solid transparent'
+      <div className="grid grid--2">
+        {options.map((option, index) => {
+          let stateClass = ''
           if (selected !== null) {
-            if (opt === question.answer) { bg = '#E8F5E9'; border = '3px solid #66BB6A' }
-            else if (opt === selected) { bg = '#FFEBEE'; border = '3px solid #EF5350' }
+            if (option === question.answer) stateClass = ' is-correct'
+            else if (option === selected) stateClass = ' is-wrong'
+            else stateClass = ' is-dim'
           }
 
           return (
             <motion.button
-              key={idx}
-              whileHover={selected === null ? { scale: 1.03 } : undefined}
-              whileTap={selected === null ? { scale: 0.97 } : undefined}
-              onClick={() => handleSelect(opt)}
+              key={`${questionIdx}-${index}`}
+              type="button"
+              whileTap={selected === null ? { scale: 0.98 } : undefined}
+              onClick={() => handleSelect(option)}
               disabled={selected !== null}
-              style={{
-                padding: '24px',
-                borderRadius: '16px',
-                background: bg,
-                border,
-                fontSize: '28px',
-                fontWeight: 700,
-                color: '#333',
-                cursor: selected !== null ? 'default' : 'pointer',
-              }}
+              className={`option${stateClass}`}
+              style={{ justifyContent: 'center', fontFamily: 'var(--font-pinyin)', fontSize: 30 }}
             >
-              {opt}
+              {option}
             </motion.button>
           )
         })}

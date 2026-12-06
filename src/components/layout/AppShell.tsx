@@ -4,10 +4,12 @@ import { Sidebar } from './Sidebar'
 import { BottomNav } from './BottomNav'
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { useSpatialNavigation } from '@/hooks/useSpatialNavigation'
 
 export function AppShell() {
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 1024)
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 1024)
   const location = useLocation()
+  useSpatialNavigation()
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 1024)
@@ -15,28 +17,23 @@ export function AppShell() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [location.pathname])
+
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div className="app-shell">
       <TopBar />
-      <div style={{ display: 'flex', flex: 1 }}>
+      <div className="app-body">
         {!isMobile && <Sidebar />}
-        <main
-          style={{
-            flex: 1,
-            padding: isMobile ? '16px 16px 80px' : '24px 32px',
-            maxWidth: '1200px',
-            width: '100%',
-            margin: '0 auto',
-            minHeight: 'calc(100vh - var(--topbar-height))',
-          }}
-        >
+        <main className="app-main">
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
             >
               <Outlet />
             </motion.div>

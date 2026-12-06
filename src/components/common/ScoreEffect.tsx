@@ -74,8 +74,8 @@ export function ScoreEffect({ trigger, points }: ScoreEffectProps) {
               transform: 'translate(-50%, -50%)',
               fontSize: '22px',
               fontWeight: 900,
-              color: '#FF6D00',
-              textShadow: '0 1px 4px rgba(255,109,0,0.4)',
+              color: 'var(--red-deep)',
+              textShadow: '0 1px 4px rgba(196, 81, 62, 0.28)',
               whiteSpace: 'nowrap',
               zIndex: 100,
             }}

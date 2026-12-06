@@ -1,58 +1,82 @@
 import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { PageHeader } from '@/components/ui/PageHeader'
+import { Icon, type IconName } from '@/components/ui/Icon'
 import { Card } from '@/components/common/Card'
 
-const modules = [
-  { id: 'alphabet', name: '字母学习', icon: '🔡', desc: '26个字母', path: '/english/alphabet' },
-  { id: 'words', name: '单词构建', icon: '🧩', desc: '拼写单词', path: '/english/words' },
-  { id: 'phonics', name: '自然拼读', icon: '🗣️', desc: '拼读规则', path: '/english/phonics' },
-  { id: 'dialog', name: '情景对话', icon: '💬', desc: '角色扮演', path: '/english/dialog' },
+const modules: { id: string; title: string; desc: string; path: string; icon: IconName; meta: string }[] = [
+  {
+    id: 'alphabet',
+    title: '字母学习',
+    desc: '26 个字母的大小写、音标和代表单词。',
+    path: '/english/alphabet',
+    icon: 'layers',
+    meta: '26 个字母',
+  },
+  {
+    id: 'words',
+    title: '单词构建',
+    desc: '从打乱的字母里拼出正确的单词。',
+    path: '/english/words',
+    icon: 'pencil',
+    meta: '70+ 单词',
+  },
+  {
+    id: 'dialog',
+    title: '情景对话',
+    desc: '在生活场景里选择正确的回答。',
+    path: '/english/dialog',
+    icon: 'chat',
+    meta: '5 个场景',
+  },
 ]
 
 export function EnglishHome() {
   const navigate = useNavigate()
 
   return (
-    <div>
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        style={{
-          background: 'linear-gradient(135deg, #66BB6A, #2E7D32)',
-          borderRadius: '24px',
-          padding: '32px',
-          marginBottom: '32px',
-          color: '#fff',
-        }}
+    <div className="page tone-english">
+      <PageHeader
+        kicker="英语 · ENGLISH"
+        title="Listen, spell, speak"
+        description="先认字母，再拼单词，最后在对话里用起来。发音使用本地字母音频和在线词典音频。"
       >
-        <h2 style={{ fontSize: '28px', marginBottom: '8px' }}>🌍 英语角</h2>
-        <p style={{ fontSize: '16px', opacity: 0.9 }}>
-          Learn English with fun! 轻松学英语！
-        </p>
-      </motion.div>
+        <span className="pill pill--tone">3 个模块</span>
+      </PageHeader>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-          gap: '20px',
-        }}
-      >
-        {modules.map((m, i) => (
-          <motion.div
-            key={m.id}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.08 }}
+      <div className="subject-grid">
+        {modules.map((module) => (
+          <button
+            key={module.id}
+            type="button"
+            className="subject-tile tone-english"
+            onClick={() => navigate(module.path)}
           >
-            <Card color="#E8F5E9" onClick={() => navigate(m.path)}>
-              <span style={{ fontSize: '36px', display: 'block', marginBottom: '8px' }}>{m.icon}</span>
-              <h4 style={{ fontSize: '18px', color: '#2E7D32', marginBottom: '4px' }}>{m.name}</h4>
-              <p style={{ fontSize: '13px', color: '#666' }}>{m.desc}</p>
-            </Card>
-          </motion.div>
+            <div className="subject-tile__top">
+              <span className="subject-tile__icon">
+                <Icon name={module.icon} size={26} />
+              </span>
+              <div>
+                <h3 className="subject-tile__title">{module.title}</h3>
+                <p className="subject-tile__desc">{module.desc}</p>
+              </div>
+            </div>
+            <div className="subject-tile__meta">
+              <span className="pill pill--tone">{module.meta}</span>
+              <span className="subject-tile__arrow">
+                <Icon name="arrowRight" size={18} />
+              </span>
+            </div>
+          </button>
         ))}
       </div>
+
+      <Card tint className="card--soft">
+        <h3 className="card-title">关于发音</h3>
+        <p className="card-note">
+          字母和中文内容优先使用本地音频；单词和对话朗读会请求在线词典音频。
+          没有网络时，拼写和阅读练习仍然可以正常使用。
+        </p>
+      </Card>
     </div>
   )
 }

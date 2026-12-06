@@ -8,6 +8,7 @@ import type {
   AppSettings,
   WrongAnswer,
 } from '@/types'
+import { todayKey } from '@/utils/date'
 
 class KidsLearnDB extends Dexie {
   userProfile!: EntityTable<UserProfile, 'id'>
@@ -74,7 +75,7 @@ export async function initDefaultData() {
       totalExp: 0,
       level: 1,
       createdAt: new Date(),
-      lastLoginDate: new Date().toISOString().split('T')[0],
+      lastLoginDate: todayKey(),
       consecutiveDays: 1,
     })
   }
@@ -89,7 +90,7 @@ export async function initDefaultData() {
       parentPin: '',
       dailyTimeLimit: 0,
       todayUsedTime: 0,
-      lastTimeCheckDate: new Date().toISOString().split('T')[0],
+      lastTimeCheckDate: todayKey(),
     })
   }
 

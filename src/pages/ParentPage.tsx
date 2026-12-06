@@ -1,176 +1,244 @@
-import { useState } from 'react'
-import { motion } from 'framer-motion'
+import { useEffect, useState } from 'react'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/common/Card'
 import { Button } from '@/components/common/Button'
+import { Icon } from '@/components/ui/Icon'
 import { useSettingsStore } from '@/store/useSettingsStore'
+import { getProgressSummary, type ProgressSummary } from '@/services/progress'
+import type { SubjectType } from '@/types'
+
+const subjectLabels: Record<SubjectType, string> = {
+  pinyin: '拼音',
+  math: '数学',
+  chinese: '语文',
+  english: '英语',
+}
 
 export function ParentPage() {
-  const { parentPin, setParentPin, dailyTimeLimit, setDailyTimeLimit, todayUsedTime, soundEnabled, setSound, volume, setVolume } = useSettingsStore()
+  const {
+    parentPin, setParentPin, dailyTimeLimit, setDailyTimeLimit,
+    todayUsedTime, soundEnabled, setSound, volume, setVolume,
+  } = useSettingsStore()
   const [pinInput, setPinInput] = useState('')
   const [verified, setVerified] = useState(false)
   const [settingPin, setSettingPin] = useState(!parentPin)
+  const [error, setError] = useState('')
+  const [summary, setSummary] = useState<ProgressSummary | null>(null)
 
-  const handleVerify = () => {
+  useEffect(() => {
+    if (!verified) return
+    let active = true
+    void getProgressSummary().then((data) => {
+      if (active) setSummary(data)
+    })
+    return () => { active = false }
+  }, [verified])
+
+  const verify = () => {
     if (pinInput === parentPin) {
       setVerified(true)
+      setError('')
+    } else {
+      setError('PIN 不正确，再试一次。')
+      setPinInput('')
     }
   }
 
-  const handleSetPin = () => {
-    if (pinInput.length === 4) {
-      setParentPin(pinInput)
-      setSettingPin(false)
-      setVerified(true)
-    }
+  const savePin = () => {
+    if (pinInput.length !== 4) return
+    setParentPin(pinInput)
+    setSettingPin(false)
+    setVerified(true)
+    setError('')
   }
 
-  // 家长验证门
   if (!verified) {
     return (
-      <div style={{ maxWidth: '400px', width: '100%', margin: '60px auto', textAlign: 'center', padding: '0 16px' }}>
-        <span style={{ fontSize: '48px', display: 'block', marginBottom: '16px' }}>🔒</span>
-        <h2 style={{ fontSize: '24px', marginBottom: '8px' }}>家长模式</h2>
-        <p style={{ fontSize: '14px', color: '#666', marginBottom: '24px' }}>
-          {settingPin ? '请设置4位数字PIN码' : '请输入PIN码验证身份'}
-        </p>
+      <div className="page">
+        <PageHeader
+          kicker="家长 · PARENT"
+          title="家长模式"
+          description="这里可以设置每日时长、声音和查看学习统计。请先验证家长 PIN。"
+        />
+        <Card tape style={{ maxWidth: 440, width: '100%', margin: '0 auto', textAlign: 'center' }}>
+          <div className="result__stamp" style={{ margin: '0 auto 16px' }}>
+            <Icon name="lock" size={36} />
+          </div>
+          <h2 style={{ fontSize: 22 }}>{settingPin ? '设置 4 位 PIN' : '输入 PIN'}</h2>
+          <p className="card-note">{settingPin ? '第一次使用，请设置一个只有家长知道的数字。' : '输入正确的 PIN 才能进入设置。'}</p>
 
-        <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginBottom: '24px' }}>
-          {[0, 1, 2, 3].map(i => (
-            <div key={i} style={{
-              width: '48px', height: '48px', borderRadius: '12px',
-              border: '2px solid #e0e0e0', display: 'flex',
-              alignItems: 'center', justifyContent: 'center',
-              fontSize: '24px', background: '#fafafa',
-            }}>
-              {pinInput[i] ? '●' : ''}
-            </div>
-          ))}
-        </div>
+          <div className="pin-row" style={{ margin: '22px 0' }}>
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className={`pin-cell${pinInput[index] ? ' is-filled' : ''}`}>
+                {pinInput[index] ? '●' : ''}
+              </div>
+            ))}
+          </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', maxWidth: '240px', margin: '0 auto 24px' }}>
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9, null, 0, 'del'].map((num, i) => (
-            <button
-              key={i}
-              onClick={() => {
-                if (num === 'del') setPinInput(p => p.slice(0, -1))
-                else if (num !== null && pinInput.length < 4) setPinInput(p => p + num)
-              }}
-              style={{
-                padding: '14px',
-                borderRadius: '12px',
-                border: '1px solid #e0e0e0',
-                background: num === null ? 'transparent' : '#fff',
-                fontSize: '20px',
-                cursor: num === null ? 'default' : 'pointer',
-                visibility: num === null ? 'hidden' : 'visible',
-              }}
+          <div className="keypad">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, null, 0, 'del'].map((key, index) => (
+              <button
+                key={index}
+                type="button"
+                className={`key${key === null ? ' is-blank' : ''}`}
+                onClick={() => {
+                  setError('')
+                  if (key === 'del') setPinInput(value => value.slice(0, -1))
+                  else if (key !== null && pinInput.length < 4) setPinInput(value => value + key)
+                }}
+                aria-label={key === 'del' ? '删除一位' : key === null ? '' : String(key)}
+              >
+                {key === 'del' ? '←' : key}
+              </button>
+            ))}
+          </div>
+
+          {error && (
+            <p style={{ marginTop: 12, color: 'var(--danger)', fontSize: 13, fontWeight: 700 }}>{error}</p>
+          )}
+
+          <div style={{ marginTop: 18 }}>
+            <Button
+              onClick={settingPin ? savePin : verify}
+              disabled={pinInput.length < 4}
+              block
             >
-              {num === 'del' ? '←' : num}
-            </button>
-          ))}
-        </div>
-
-        <Button
-          variant="primary"
-          onClick={settingPin ? handleSetPin : handleVerify}
-          disabled={pinInput.length < 4}
-        >
-          {settingPin ? '设置PIN' : '验证'}
-        </Button>
+              {settingPin ? '设置 PIN' : '验证'}
+            </Button>
+          </div>
+        </Card>
       </div>
     )
   }
 
-  // 家长控制面板
+  const usedMinutes = Math.floor(todayUsedTime / 60)
+  const limitMinutes = dailyTimeLimit
+  const remaining = limitMinutes > 0 ? Math.max(0, limitMinutes - usedMinutes) : null
+
   return (
-    <div>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-        <h2 style={{ fontSize: '24px', marginBottom: '24px' }}>👨‍👩‍👧 家长控制面板</h2>
+    <div className="page">
+      <PageHeader
+        kicker="家长 · PARENT"
+        title="家长控制面板"
+        description="设置每日学习时长、声音，并查看孩子的练习统计。所有数据只保存在这台设备上。"
+      >
+        <span className="pill">PIN 已验证</span>
+      </PageHeader>
 
-        {/* 今日使用 */}
-        <Card color="#fff" style={{ marginBottom: '20px' }}>
-          <h3 style={{ fontSize: '18px', marginBottom: '12px' }}>今日学习时长</h3>
-          <p style={{ fontSize: '32px', fontWeight: 700, color: '#4FC3F7' }}>
-            {Math.floor(todayUsedTime / 60)} 分钟
+      <div className="grid grid--3">
+        <Card>
+          <p className="tiny muted">今日学习</p>
+          <p className="stat__value" style={{ fontSize: 34, marginTop: 6 }}>{usedMinutes}<span style={{ fontSize: 14 }}> 分钟</span></p>
+          <p className="tiny muted" style={{ marginTop: 4 }}>
+            {limitMinutes > 0 ? `每日上限 ${limitMinutes} 分钟` : '当前未设置上限'}
           </p>
-          {dailyTimeLimit > 0 && (
-            <p style={{ fontSize: '14px', color: '#666', marginTop: '8px' }}>
-              每日限制: {dailyTimeLimit} 分钟
-            </p>
-          )}
         </Card>
-
-        {/* 时长控制 */}
-        <Card color="#fff" style={{ marginBottom: '20px' }}>
-          <h3 style={{ fontSize: '18px', marginBottom: '12px' }}>时长控制</h3>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {[0, 30, 45, 60, 90, 120].map(mins => (
-              <button
-                key={mins}
-                onClick={() => setDailyTimeLimit(mins)}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '20px',
-                  border: dailyTimeLimit === mins ? '2px solid #4FC3F7' : '2px solid #e0e0e0',
-                  background: dailyTimeLimit === mins ? '#E3F2FD' : '#fff',
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  color: dailyTimeLimit === mins ? '#0395d6' : '#666',
-                }}
-              >
-                {mins === 0 ? '不限制' : `${mins}分钟`}
-              </button>
-            ))}
-          </div>
+        <Card>
+          <p className="tiny muted">剩余时间</p>
+          <p className="stat__value" style={{ fontSize: 34, marginTop: 6 }}>
+            {remaining === null ? '不限' : `${remaining} 分钟`}
+          </p>
+          <p className="tiny muted" style={{ marginTop: 4 }}>
+            {remaining === 0 ? '已达到上限，学习界面会暂时锁定' : '达到上限后会提示休息'}
+          </p>
         </Card>
+        <Card>
+          <p className="tiny muted">累计练习</p>
+          <p className="stat__value" style={{ fontSize: 34, marginTop: 6 }}>{summary?.totalAttempts ?? 0}<span style={{ fontSize: 14 }}> 题</span></p>
+          <p className="tiny muted" style={{ marginTop: 4 }}>
+            正确率 {summary ? Math.round((summary.totalCorrect / Math.max(summary.totalAttempts, 1)) * 100) : 0}%
+          </p>
+        </Card>
+      </div>
 
-        {/* 音量和音效 */}
-        <Card color="#fff" style={{ marginBottom: '20px' }}>
-          <h3 style={{ fontSize: '18px', marginBottom: '12px' }}>声音设置</h3>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-            <span style={{ fontSize: '14px', color: '#666', width: '60px' }}>音效</span>
+      <Card>
+        <h3 className="card-title">每日时长</h3>
+        <p className="card-note">到达上限后，学习页会被锁定，家长可以在这里调整或关闭限制。</p>
+        <div className="segmented" style={{ marginTop: 14 }}>
+          {[0, 30, 45, 60, 90, 120].map((mins) => (
             <button
-              onClick={() => setSound(!soundEnabled)}
-              style={{
-                padding: '6px 16px',
-                borderRadius: '20px',
-                border: 'none',
-                background: soundEnabled ? '#E8F5E9' : '#FFEBEE',
-                color: soundEnabled ? '#2E7D32' : '#C62828',
-                fontSize: '14px',
-                cursor: 'pointer',
-              }}
+              key={mins}
+              type="button"
+              className={`segmented__item${dailyTimeLimit === mins ? ' is-active' : ''}`}
+              onClick={() => setDailyTimeLimit(mins)}
             >
-              {soundEnabled ? '已开启' : '已关闭'}
+              {mins === 0 ? '不限制' : `${mins} 分钟`}
             </button>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ fontSize: '14px', color: '#666', width: '60px' }}>音量</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={volume}
-              onChange={e => setVolume(Number(e.target.value))}
-              style={{ flex: 1 }}
-            />
-            <span style={{ fontSize: '14px', color: '#666', width: '40px' }}>{volume}%</span>
-          </div>
-        </Card>
+          ))}
+        </div>
+      </Card>
 
-        {/* 修改PIN */}
-        <Card color="#fff">
-          <h3 style={{ fontSize: '18px', marginBottom: '12px' }}>安全设置</h3>
-          <Button variant="ghost" size="sm" onClick={() => { setVerified(false); setPinInput(''); setSettingPin(true) }}>
-            修改PIN码
+      <Card>
+        <h3 className="card-title">声音</h3>
+        <div className="row row--between" style={{ marginTop: 14 }}>
+          <div>
+            <p style={{ fontWeight: 700 }}>音效与发音</p>
+            <p className="tiny muted">关闭后，点击音效和拼音/英语朗读都会静音。</p>
+          </div>
+          <button
+            type="button"
+            className={`switch${soundEnabled ? ' is-on' : ''}`}
+            onClick={() => setSound(!soundEnabled)}
+            aria-label={soundEnabled ? '关闭声音' : '打开声音'}
+            aria-pressed={soundEnabled}
+          />
+        </div>
+        <div className="row" style={{ marginTop: 18 }}>
+          <span className="tiny muted" style={{ width: 44 }}>音量</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={volume}
+            onChange={(event) => setVolume(Number(event.target.value))}
+            aria-label="音量"
+          />
+          <span className="tiny mono" style={{ width: 44, textAlign: 'right' }}>{volume}%</span>
+        </div>
+      </Card>
+
+      <Card>
+        <div className="row row--between" style={{ marginBottom: 14 }}>
+          <h3 className="card-title">学习统计</h3>
+          <span className="section-note">按学科累计</span>
+        </div>
+        {summary ? (
+          <div className="stack" style={{ gap: 10 }}>
+            {summary.subjects.map((item) => (
+              <div key={item.subject} className="row row--between">
+                <span className="pill">{subjectLabels[item.subject]}</span>
+                <span className="tiny muted">
+                  {item.sessions} 轮 · {item.correct}/{item.attempts} 题 · 正确率 {item.accuracy}%
+                </span>
+              </div>
+            ))}
+            <div className="divider" style={{ margin: '6px 0' }} />
+            <p className="tiny muted">
+              累计学习时长约 {Math.round(summary.totalDuration / 60)} 分钟 · 共 {summary.records} 条练习记录
+            </p>
+          </div>
+        ) : (
+          <p className="tiny muted">正在读取学习记录…</p>
+        )}
+      </Card>
+
+      <Card>
+        <h3 className="card-title">安全设置</h3>
+        <p className="card-note">修改 PIN 后需要重新验证。</p>
+        <div style={{ marginTop: 14 }}>
+          <Button
+            variant="ghost"
+            onClick={() => { setVerified(false); setPinInput(''); setSettingPin(true); setError('') }}
+            icon={<Icon name="key" size={16} />}
+          >
+            修改 PIN
           </Button>
-        </Card>
+        </div>
+      </Card>
 
-        {/* 版权信息 */}
-        <p style={{ textAlign: 'center', fontSize: '11px', color: '#ccc', marginTop: '32px', lineHeight: 1.8 }}>
-          &copy; yingxiang.he | 350168448@qq.com
-        </p>
-      </motion.div>
+      <p className="center tiny muted" style={{ marginTop: 8 }}>
+        所有学习数据保存在本机浏览器/应用内，不会上传到服务器。
+      </p>
     </div>
   )
 }

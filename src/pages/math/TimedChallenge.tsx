@@ -1,14 +1,20 @@
-import { useState, useCallback } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { MATH_LEVELS, generateQuestion, generateWrongAnswers, type MathQuestion } from '@/constants/math-levels'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { Button } from '@/components/common/Button'
 import { Card } from '@/components/common/Card'
 import { Confetti } from '@/components/common/Confetti'
 import { ScoreEffect } from '@/components/common/ScoreEffect'
+import { Icon } from '@/components/ui/Icon'
 import { useSound } from '@/hooks/useSound'
 import { useUserStore } from '@/store/useUserStore'
 import { useTimer } from '@/hooks/useTimer'
 import { shuffleArray } from '@/utils/random'
+import { recordPractice } from '@/services/progress'
+import { checkBadges } from '@/utils/badge-checker'
+
+const TIMED_LEVEL = MATH_LEVELS.find((level) => level.id === 9) ?? MATH_LEVELS[0]
 
 export function TimedChallenge() {
   const [started, setStarted] = useState(false)
@@ -19,42 +25,57 @@ export function TimedChallenge() {
   const [totalAnswered, setTotalAnswered] = useState(0)
   const [finished, setFinished] = useState(false)
   const [showConfetti, setShowConfetti] = useState(false)
+  const endedRef = useRef(false)
   const { comboCorrect, comboWrong } = useSound()
   const { addExp } = useUserStore()
 
-  const level = MATH_LEVELS[8] // mixed 1-20
-
   const onTimeUp = useCallback(() => {
+    if (endedRef.current) return
+    endedRef.current = true
     setFinished(true)
+    setSelected(null)
     if (score >= 8) setShowConfetti(true)
-    // 检查速算王徽章
-    if (score >= 15) {
-      import('@/utils/badge-checker').then(({ checkBadges }) => checkBadges({ mathTimedScore: score }))
+    if (totalAnswered > 0) {
+      void recordPractice({
+        subject: 'math',
+        moduleId: 'timed',
+        correct: score,
+        total: totalAnswered,
+        duration: 60,
+      }).then(() => checkBadges({ mathTimedScore: score }))
     }
-  }, [score])
+  }, [score, totalAnswered])
 
-  const { time, start, formatted } = useTimer({
+  const { time, start, reset, formatted } = useTimer({
     initialTime: 60,
     countdown: true,
     onComplete: onTimeUp,
   })
 
-  const genNewQuestion = () => {
-    const q = generateQuestion(level)
-    const wrongs = generateWrongAnswers(q.answer, 3)
-    setQuestion(q)
-    setOptions(shuffleArray([q.answer, ...wrongs], Math.random))
+  const genNewQuestion = useCallback(() => {
+    if (endedRef.current) return
+    const next = generateQuestion(TIMED_LEVEL)
+    const wrongs = generateWrongAnswers(next.answer, 3)
+    setQuestion(next)
+    setOptions(shuffleArray([next.answer, ...wrongs], Math.random))
     setSelected(null)
-  }
+  }, [])
 
   const handleStart = () => {
+    endedRef.current = false
     setStarted(true)
+    setFinished(false)
+    setScore(0)
+    setTotalAnswered(0)
+    setShowConfetti(false)
+    setSelected(null)
+    reset()
     start()
     genNewQuestion()
   }
 
   const handleSelect = (val: number) => {
-    if (selected !== null || !question) return
+    if (selected !== null || !question || endedRef.current) return
     setSelected(val)
     setTotalAnswered(t => t + 1)
 
@@ -64,112 +85,122 @@ export function TimedChallenge() {
       addExp(10)
     } else {
       comboWrong()
-      import('@/utils/wrongAnswer').then(({ recordWrongAnswer }) =>
-        recordWrongAnswer({ subject: 'math', questionType: 'timed-challenge', question: question.displayText, userAnswer: String(val), correctAnswer: String(question.answer) })
+      void import('@/utils/wrongAnswer').then(({ recordWrongAnswer }) =>
+        recordWrongAnswer({
+          subject: 'math',
+          questionType: 'timed-challenge',
+          question: question.displayText,
+          userAnswer: String(val),
+          correctAnswer: String(question.answer),
+        })
       )
     }
+
+    // 限时模式节奏要快：短暂显示对错后立刻换下一题
+    setTimeout(genNewQuestion, 320)
   }
 
   if (!started) {
     return (
-      <div style={{ textAlign: 'center', padding: '60px 0' }}>
-        <span style={{ fontSize: '64px', display: 'block', marginBottom: '16px' }}>⏱️</span>
-        <h2 style={{ fontSize: '28px', marginBottom: '12px' }}>计时挑战</h2>
-        <p style={{ fontSize: '16px', color: '#666', marginBottom: '32px' }}>
-          60秒内答对尽可能多的数学题！
-        </p>
-        <Button variant="secondary" size="lg" onClick={handleStart}>开始挑战！</Button>
+      <div className="page tone-math">
+        <PageHeader
+          kicker="数学 · 挑战"
+          title="60 秒速算"
+          description="60 秒内答对尽可能多的题。答错不扣分，但会占用时间，所以要快而稳。"
+        />
+        <Card tape className="result">
+          <div className="result__stamp" style={{ animation: 'stampIn 0.5s ease' }}>
+            <Icon name="clock" size={38} />
+          </div>
+          <h2 className="result__title">准备好就开始</h2>
+          <p className="result__note">20 以内加减混合题 · 60 秒 · 答对越多越好</p>
+          <div className="result__actions">
+            <Button size="lg" onClick={handleStart} icon={<Icon name="play" size={18} />}>
+              开始挑战
+            </Button>
+          </div>
+        </Card>
       </div>
     )
   }
 
   if (finished) {
+    const accuracy = totalAnswered > 0 ? Math.round((score / totalAnswered) * 100) : 0
     return (
-      <div style={{ textAlign: 'center', padding: '40px 0' }}>
+      <div className="page tone-math">
         <Confetti fire={showConfetti} />
-        <motion.div initial={{ scale: 0.5 }} animate={{ scale: 1 }}>
-          <span style={{ fontSize: '64px', display: 'block', marginBottom: '16px' }}>
-            {score >= 15 ? '🏆' : score >= 10 ? '🌟' : score >= 5 ? '⭐' : '💪'}
-          </span>
-          <h2 style={{ fontSize: '28px', marginBottom: '16px' }}>挑战结束！</h2>
-          <p style={{ fontSize: '20px', color: '#E65100', marginBottom: '8px' }}>
-            答对: {score} / {totalAnswered}
-          </p>
-          <p style={{ fontSize: '16px', color: '#666', marginBottom: '24px' }}>
-            正确率: {totalAnswered > 0 ? Math.round((score / totalAnswered) * 100) : 0}%
-          </p>
-          <Button onClick={() => window.location.reload()}>再来一次</Button>
-        </motion.div>
+        <PageHeader kicker="数学 · 挑战" title="时间到" description="看看这 60 秒的战绩。" />
+        <Card tape className="result">
+          <div className="result__stamp" style={{ animation: 'stampIn 0.5s ease' }}>
+            <Icon name={score >= 15 ? 'trophy' : score >= 10 ? 'star' : 'clock'} size={38} />
+          </div>
+          <h2 className="result__title">{score >= 15 ? '速算王！' : score >= 10 ? '手速不错' : '再试一次会更快'}</h2>
+          <p className="result__score">{score}</p>
+          <p className="result__note">共作答 {totalAnswered} 题 · 正确率 {accuracy}%</p>
+          <div className="result__actions">
+            <Button onClick={handleStart} icon={<Icon name="refresh" size={16} />}>
+              再来一次
+            </Button>
+          </div>
+        </Card>
       </div>
     )
   }
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h2 style={{ fontSize: '20px', color: '#E65100' }}>计时挑战</h2>
-        <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-          <span style={{
-            fontSize: '16px',
-            fontWeight: 700,
-            color: '#FF6D00',
-            position: 'relative',
-            background: 'linear-gradient(135deg, #FFF8E1, #FFECB3)',
-            padding: '3px 12px',
-            borderRadius: '16px',
-          }}>⭐ {score}<ScoreEffect trigger={score} points={10} /></span>
-          <span style={{
-            fontSize: '24px',
-            fontWeight: 700,
-            color: time <= 10 ? '#EF5350' : '#E65100',
-            fontVariantNumeric: 'tabular-nums',
-          }}>
-            {formatted}
-          </span>
+    <div className="page tone-math">
+      <PageHeader
+        kicker="数学 · 挑战"
+        title="60 秒速算"
+        description="答对就换下一题，别停下来。"
+      >
+        <div className="stat-row">
+          <div className="stat">
+            <div className="stat__value">{score}</div>
+            <div className="stat__label">答对</div>
+          </div>
+          <div className="stat">
+            <div className="stat__value">{totalAnswered}</div>
+            <div className="stat__label">已作答</div>
+          </div>
         </div>
-      </div>
+        <span className={`timer${time <= 10 ? ' is-low' : ''}`}>{formatted}</span>
+      </PageHeader>
 
       {question && (
         <>
-          <Card color="#fff" style={{ padding: '48px 32px', textAlign: 'center', marginBottom: '24px' }}>
+          <Card style={{ position: 'relative', padding: '40px 24px' }}>
+            <ScoreEffect trigger={score} points={10} />
             <motion.div
               key={totalAnswered}
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.15 }}
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.12 }}
             >
-              <span style={{ fontSize: '48px', fontWeight: 700, color: '#333' }}>
-                {question.displayText}
-              </span>
+              <p className="equation">{question.displayText}</p>
             </motion.div>
           </Card>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            {options.map((opt, idx) => {
-              let bg = '#FFF3E0'
-              let border = '3px solid transparent'
+          <div className="grid grid--2">
+            {options.map((option, index) => {
+              let stateClass = ''
               if (selected !== null) {
-                if (opt === question.answer) { bg = '#E8F5E9'; border = '3px solid #66BB6A' }
-                else if (opt === selected) { bg = '#FFEBEE'; border = '3px solid #EF5350' }
+                if (option === question.answer) stateClass = ' is-correct'
+                else if (option === selected) stateClass = ' is-wrong'
+                else stateClass = ' is-dim'
               }
+
               return (
                 <motion.button
-                  key={`${totalAnswered}-${idx}`}
-                  whileTap={selected === null ? { scale: 0.97 } : undefined}
-                  onClick={() => handleSelect(opt)}
+                  key={`${totalAnswered}-${index}`}
+                  type="button"
+                  whileTap={selected === null ? { scale: 0.98 } : undefined}
+                  onClick={() => handleSelect(option)}
                   disabled={selected !== null}
-                  style={{
-                    padding: '20px',
-                    borderRadius: '16px',
-                    background: bg,
-                    border,
-                    fontSize: '28px',
-                    fontWeight: 700,
-                    color: '#333',
-                    cursor: selected !== null ? 'default' : 'pointer',
-                  }}
+                  className={`option${stateClass}`}
+                  style={{ justifyContent: 'center', fontFamily: 'var(--font-pinyin)', fontSize: 30 }}
                 >
-                  {opt}
+                  {option}
                 </motion.button>
               )
             })}
