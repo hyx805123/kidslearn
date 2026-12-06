@@ -103,11 +103,13 @@ function findNext(
 function detectTvMode() {
   if (typeof window === 'undefined') return false
   if (new URLSearchParams(window.location.search).get('tv') === '1') return true
-  if (window.innerWidth < 960) return false
+
+  const android = /Android/i.test(navigator.userAgent)
+  // 720p 电视在 WebView 中可能只有 720–960 CSS 像素宽
+  if (window.innerWidth < (android ? 720 : 960)) return false
   if (navigator.maxTouchPoints > 0) return false
 
   const noHover = window.matchMedia('(hover: none)').matches
-  const android = /Android/i.test(navigator.userAgent)
   return noHover || android
 }
 
