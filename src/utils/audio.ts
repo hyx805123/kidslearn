@@ -148,6 +148,26 @@ class CDNTTSManager {
 
 export const cdnTTS = new CDNTTSManager()
 
+// 整体认读音节的独立学习页传入的是不带声调的写法，映射到对应声调录音
+const WHOLE_SYLLABLE_AUDIO: Record<string, string> = {
+  zhi: 'zhi1',
+  chi: 'chi1',
+  shi: 'shi1',
+  ri: 'ri4',
+  zi: 'zi4',
+  ci: 'ci2',
+  si: 'si1',
+  yi: 'yi1',
+  wu: 'wu1',
+  yu: 'yu2',
+  ye: 'ye2',
+  yue: 'yue4',
+  yuan: 'yuan2',
+  yin: 'yin1',
+  yun: 'yun2',
+  ying: 'ying1',
+}
+
 // ========== 本地拼音音频播放器（人声音源，四声 + 预生成拼读）==========
 class PinyinAudioPlayer {
   private _cache: Map<string, Howl> = new Map()
@@ -167,7 +187,7 @@ class PinyinAudioPlayer {
   }
 
   private url(name: string): string {
-    return `/audio/pinyin/${this.toFileName(name)}.mp3`
+    return `/audio/pinyin/${this.toFileName(WHOLE_SYLLABLE_AUDIO[name] ?? name)}.mp3`
   }
 
   private getOrCreate(url: string): Howl {
